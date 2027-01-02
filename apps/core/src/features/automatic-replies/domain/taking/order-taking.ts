@@ -26,6 +26,6 @@ export type OrderTaking = Readonly<{
   finishedAt: Date | null;
   captureWithoutOrderAt: Date | null;
   missingNotifiedAt: Date | null;
-  /** When it has to be looked at again, or when it ends while it has no order. */
+  /** When it has to be looked at again. */
   dueAt: Date | null;
 }>;

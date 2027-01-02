@@ -40,6 +40,8 @@ export type TakingState = Readonly<{
   districtNotCovered: boolean;
   /** Whether the total, or the list that says one per row, can be said. */
   computable: boolean;
+  /** The way of delivery the order has saved, as a row of a list would mean it. */
+  savedRow: Readonly<{ optionId: string; agencyId: string | null }> | null;
   /** The buyer touched a row whose price changed since its list was sent. */
   chosenChanged: boolean;
   /** Everything a message could say now; each purpose says its part of it. */
@@ -56,7 +58,9 @@ export type PlannedNotice = TeamNoticeContent & Readonly<{ dedupeKey: string }>;
 export type PlannedTaking = Readonly<{ step: TakingStep; notices: readonly PlannedNotice[] }>;
 
 const counts = (message: TakingMessage) => message.state === "sent" || message.state === "in_doubt";
-const asks = ({ content }: TakingMessage) => content.missing.some((datum) => datum !== "agency") || content.stillMissing.length > 0 || content.question !== null;
+/** Data the buyer gives by touching a row of a list. */
+export const isChoice = (datum: TakingDatum) => datum === "agency" || datum === "delivery_option";
+const asks = ({ content }: TakingMessage) => content.missing.some((datum) => !isChoice(datum)) || content.stillMissing.length > 0 || content.question !== null;
 const latest = (messages: readonly TakingMessage[]) => messages.reduce<number>((time, message) => Math.max(time, message.sendStartedAt?.getTime() ?? 0), 0);
 
 /** Whether anything of the order is still to be given. */
@@ -65,7 +69,7 @@ const somethingMissing = ({ draft }: TakingState) => draft.missing.length > 0 ||
 /** What each purpose says: a data request no amounts, and after a capture nothing ever says one. */
 export function contentFor(draft: TakingContent, purpose: TakingPurpose, captured: boolean): TakingContent {
   if (purpose === "total") return draft;
-  const list = captured && draft.missing.includes("agency") && draft.list
+  const list = captured && draft.missing.some(isChoice) && draft.list
     ? { ...draft.list, offers: draft.list.offers.map((offer) => ({ ...offer, total: null })) } : null;
   return { ...draft, subtotal: purpose === "data" && !captured ? draft.subtotal : null, discount: null, delivery: captured ? draft.delivery : null,
     total: null, paymentMethods: [], list, destination: captured ? draft.destination : null, dispatch: null };
@@ -80,7 +84,10 @@ function totalChanged(state: TakingState, said: TakingMessage): boolean {
   if (linesOf(said.content) !== linesOf(state.draft)) return true;
   // A list said one total per row: the saved one has to be one of them.
   const { total } = state.draft;
-  if (total !== null && said.content.total === null && said.options) return !said.options.some((option) => option.total?.amount === total.amount);
+  if (total !== null && said.content.total === null && said.options) {
+    const row = said.options.find((option) => option.optionId === state.savedRow?.optionId && option.agencyId === state.savedRow.agencyId);
+    return row?.total ? row.total.amount !== total.amount : !said.options.some((option) => option.total?.amount === total.amount);
+  }
   return differs(said.content.total, total) || differs(said.content.subtotal, state.draft.subtotal);
 }
 
@@ -130,6 +137,9 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
   if (!missing && !state.captured && !said && state.computable) return left ? write("total") : rest;
 
   if (missing) {
+    // With only the option left to choose there is nothing to wait for: its list says the totals.
+    const onlyOption = state.draft.missing.every((datum) => datum === "delivery_option") && state.draft.stillMissing.length === 0 && state.draft.question === null;
+    if (onlyOption && left && state.computable && !said && !state.captured) return write("total");
     const canAsk = left && sent.filter(asks).length < maxDataRequests && !sent.some((message) => message.purpose === "still_missing");
     const lastSentAt = latest(sent);
     const buyerAt = state.buyerLastAt?.getTime() ?? 0;

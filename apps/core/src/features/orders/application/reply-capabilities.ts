@@ -1,6 +1,7 @@
 import type { Result } from "@shared/result";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 import type { HandoverInput } from "@core/src/features/orders/domain/reader/readings";
 import type { TakingPurchase } from "@core/src/features/orders/domain/taking-purchase";
 import type { ChatMessageOutcomes, ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -52,7 +53,7 @@ export type SellerMessageResult =
 
 export type SellerMessageError = Readonly<{ code: "AI_PROVIDER_UNAVAILABLE" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
-export type HandoverAnswer = Readonly<{ handsOver: "yes" | "no" | "unsure"; /** The words the buyer wrote, checked; null when they could not be read. */ data: ReadTakenData | null }>;
+export type HandoverAnswer = Readonly<{ handsOver: "yes" | "no" | "unsure"; /** The words the buyer wrote, checked; null when they could not be read. */ data: ReadTakenData | null; language: BuyerLanguage | null }>;
 
 type SellerDone<T = null> = Promise<Result<T, SellerMessageError>>;
 

@@ -7,17 +7,18 @@ import { deliverReply } from "@core/src/features/automatic-replies/application/d
 import { replyRedeliveryMs } from "@core/src/features/automatic-replies/application/policy";
 import type { BuyerReplyId, SendOutcome } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { ChatLine, ReplyText } from "@core/src/features/automatic-replies/application/write-reply";
-import type { ComposeTakingTextInput } from "@core/src/features/automatic-replies/application/taking/compose-taking-text";
-import { takeFacts, withoutSaved, type TakeFactsDependencies, type TakingFacts } from "@core/src/features/automatic-replies/application/taking/take-facts";
+import type { ComposeTakingTextInput, TakingTexts } from "@core/src/features/automatic-replies/application/taking/compose-taking-text";
+import { takeFacts, withoutSaved, type TakeFactsDependencies, type TakingFacts, type TakingQuotes } from "@core/src/features/automatic-replies/application/taking/take-facts";
 import type { SavedTakingReply, TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 import { noticeDuringTaking } from "@core/src/features/automatic-replies/domain/plan-reply";
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
 import type { OrderTaking, OrderTakingId, TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { planTaking, type PlannedTaking } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
+import { shownOffers } from "@core/src/features/automatic-replies/domain/taking/option-list";
+import { isOwnMessage, ownCopyMinutes, type OwnMessage } from "@core/src/features/automatic-replies/domain/taking/own-message";
 import { emptyTakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { ListOption, TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
-import { isInProgress, isStopped } from "@core/src/features/automatic-replies/domain/taking/taking-state";
-import { takingMessage, takingText } from "@core/src/features/automatic-replies/presentation/taking-texts";
+import { isInProgress, isStopped, takingStateOf } from "@core/src/features/automatic-replies/domain/taking/taking-state";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { TeamNotice } from "@core/src/features/orders/domain/team-notice";
@@ -32,9 +33,14 @@ export type TakingReplyInput = Readonly<{
 export type AdvanceOrderTakingDependencies = Pick<AdvanceChatRepliesDependencies,
   "transaction" | "lockContact" | "findSettings" | "findSavedReplyMark" | "settleReply" | "recordReplyLink" | "findOpenTurnRefs" | "readReplyState"
   | "findUndecidedNotices" | "settleNotice" | "moveTurns" | "findUnclaimedNotices" | "publishNotice" | "findLastBuyerLanguage" | "findLastBuyerMessage"
-  | "findOwnExternalIds" | "findLastSellerMessageTime" | "findRecentChat" | "findChatTurns" | "markSendStarted" | "sender" | "newReplyId"
+  | "findRecentChat" | "findChatTurns" | "markSendStarted" | "sender" | "newReplyId"
   | "clock" | "signalAfter" | "log">
   & Omit<TakeFactsDependencies, "clock"> & Readonly<{
+    takingTexts: TakingTexts;
+    /** Every message of the chat Yoyos saved that may come back as a copy: those with an external id and those sent since `since`. */
+    findOwnMessages: (chatId: ChatId, since: Date) => Done<readonly OwnMessage[]>;
+    findOutgoingMessagesSince: (chatId: ChatId, since: Date) => Done<readonly Readonly<{ externalId: string; text: string | null; at: Date; receivedAt: Date }>[]>;
+    findLastIncomingMessageId: (chatId: ChatId) => Done<ChatMessageId | null>;
     findReplyById: (replyId: BuyerReplyId) => Done<ReplyRecord | null>;
     findUnfinishedTakings: (chatId: ChatId) => Done<readonly OrderTaking[]>;
     findSavedTakingReply: (chatId: ChatId) => Done<SavedTakingReply | null>;
@@ -108,53 +114,73 @@ async function unchanged(seen: OrderTaking, deps: AdvanceOrderTakingDependencies
 }
 
 /** Saves in the order what the buyer gave and confirms it when it can; the facts are read again after a saving. */
-async function saveData(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: AdvanceOrderTakingDependencies):
+async function saveData(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: AdvanceOrderTakingDependencies, quotes: TakingQuotes):
   Done<Readonly<{ taking: OrderTaking; facts: TakingFacts | null }>> {
   const { orderId } = taking;
   const access = orderId && { companyId, orderId };
   const complete = async (): Done => {
     if (!access) return ok(null);
     const completed = await deps.capabilities.completeTakenOrder(access);
-    if (completed.success) return ok(null);
-    if (completed.error.code === "PERSISTENCE_UNAVAILABLE") return completed;
-    deps.log.warn({ event: "order_taking_not_completed", companyId, takingId: taking.id, errorCode: completed.error.code }, "order_taking_not_completed");
-    return ok(null);
+    // A refusal is logged where the order is completed; the next run asks for what it lacks.
+    return !completed.success && completed.error.code === "PERSISTENCE_UNAVAILABLE" ? completed : ok(null);
   };
   if (stopped) {
     const completed = await complete();
     return completed.success ? ok({ taking, facts: null }) : completed;
   }
   let current = taking;
-  let read = await takeFacts(companyId, current, stopped, deps);
+  let read = await takeFacts(companyId, current, stopped, deps, quotes);
   if (!read.success) return read;
   const { save } = read.data;
   if (access && save) {
     const saved = await deps.capabilities.saveTakenDetails(save, access);
-    // A price or a way of delivery that changed meanwhile saves nothing: the data stays and the next run asks with the new one.
+    // A price or a way of delivery that changed meanwhile saves nothing: the data stays and the run asks with the new one.
     if (!saved.success) {
       if (saved.error.code === "PERSISTENCE_UNAVAILABLE") return saved;
-      deps.log.warn({ event: "order_taking_not_saved", companyId, takingId: taking.id, errorCode: saved.error.code }, "order_taking_not_saved");
+      quotes.clear();
     } else {
-      const data = withoutSaved(current.data, save);
+      const used = current;
       const savedDay = saved.data.savedDay ?? undefined;
-      const updated = await deps.updateTaking(current.id, { data, ...(savedDay ? { savedDay } : {}) });
+      // The buyer may have written while the order was being saved: only what was used is emptied.
+      const updated = await deps.transaction(async (): Done<OrderTaking> => {
+        const locked = await deps.lockContact(used.contactId);
+        if (!locked.success) return locked;
+        const found = await deps.findUnfinishedTakings(used.chatId);
+        if (!found.success) return found;
+        const fresh = found.data.find(({ id }) => id === used.id) ?? used;
+        const data = withoutSaved(fresh.data, used.data, save);
+        const written = await deps.updateTaking(fresh.id, { data, ...(savedDay ? { savedDay } : {}) });
+        if (!written.success) return written;
+        if (saved.data.totalRaisedAfterPayment) {
+          const told = await deps.recordTeamNotice({ kind: "delivery_raised_total", data: {}, dedupeKey: `delivery_raised_total:${fresh.id}`, orderId, messageId: null });
+          if (!told.success) return told;
+        }
+        return ok({ ...fresh, data, savedDay: savedDay ?? fresh.savedDay });
+      });
       if (!updated.success) return updated;
-      current = { ...current, data, savedDay: savedDay ?? current.savedDay };
-      if (saved.data.totalRaisedAfterPayment) {
-        const told = await deps.recordTeamNotice({ kind: "delivery_raised_total", data: {}, dedupeKey: `delivery_raised_total:${current.id}`, orderId, messageId: null });
-        if (!told.success) return told;
-      }
+      current = updated.data;
     }
   }
   const completed = await complete();
   if (!completed.success) return completed;
-  read = await takeFacts(companyId, current, stopped, deps);
+  read = await takeFacts(companyId, current, stopped, deps, quotes);
   return read.success ? ok({ taking: current, facts: read.data }) : read;
 }
 
+/** A notice opens the order, or else the buyer's message: never a message of the seller alone. */
+async function noticeMessageOf(taking: OrderTaking, newest: ChatMessageId | null, deps: AdvanceOrderTakingDependencies): Done<ChatMessageId> {
+  if (newest) return ok(newest);
+  if (taking.orderId) return ok(taking.handoverMessageId);
+  const last = await deps.findLastIncomingMessageId(taking.chatId);
+  return last.success ? ok(last.data ?? taking.handoverMessageId) : last;
+}
+
 async function recordNotices(taking: OrderTaking, planned: PlannedTaking, newest: ChatMessageId | null, deps: AdvanceOrderTakingDependencies): Done {
+  if (planned.notices.length === 0) return ok(null);
+  const messageId = await noticeMessageOf(taking, newest, deps);
+  if (!messageId.success) return messageId;
   for (const notice of planned.notices) {
-    const told = await deps.recordTeamNotice({ ...notice, orderId: taking.orderId, messageId: newest ?? taking.handoverMessageId });
+    const told = await deps.recordTeamNotice({ ...notice, orderId: taking.orderId, messageId: messageId.data });
     if (!told.success) return told;
     if (notice.kind === "data_missing") {
       const marked = await deps.updateTaking(taking.id, { missingNotifiedAt: deps.clock() });
@@ -167,11 +193,13 @@ async function recordNotices(taking: OrderTaking, planned: PlannedTaking, newest
 const finish = (taking: OrderTaking, deps: AdvanceOrderTakingDependencies) =>
   deps.updateTaking(taking.id, { finishedAt: deps.clock(), data: emptyTakenData, dueAt: null });
 
+type FinishReason = "order_cancelled" | "order_paid" | "no_products";
+
 /**
- * When the taking is looked at again. One without an order ends once no order can come of it: its waiting and declined products are over,
- * and it had a product's life since its handover.
+ * When the taking is looked at again, and whether it ended instead. One without an order ends once no order can come of it: a product's life
+ * after its handover and after the last change of its waiting and declined products.
  */
-async function rest(taking: OrderTaking, waitUntil: Date | null, deps: AdvanceOrderTakingDependencies): Done {
+async function rest(taking: OrderTaking, waitUntil: Date | null, deps: AdvanceOrderTakingDependencies): Done<FinishReason | null> {
   if (taking.orderId) {
     const moved = await deps.updateTaking(taking.id, { dueAt: waitUntil });
     return moved.success ? ok(null) : moved;
@@ -179,11 +207,10 @@ async function rest(taking: OrderTaking, waitUntil: Date | null, deps: AdvanceOr
   const changed = await deps.capabilities.lastPendingChangeAt(taking.chatId);
   if (!changed.success) return changed;
   const now = deps.clock().getTime();
-  const ttl = deps.capabilities.pendingTtlMs;
-  const end = Math.max(taking.handedOverAt.getTime() + ttl, changed.data ? changed.data.getTime() + ttl : 0, taking.dueAt?.getTime() ?? 0);
+  const end = Math.max(taking.handedOverAt.getTime(), changed.data?.getTime() ?? 0) + deps.capabilities.pendingTtlMs;
   if (end <= now) {
     const finished = await finish(taking, deps);
-    return finished.success ? ok(null) : finished;
+    return finished.success ? ok("no_products") : finished;
   }
   // A wait is not stored apart: it is earlier than the end, and the run it brings computes the end again.
   const moved = await deps.updateTaking(taking.id, { dueAt: waitUntil && waitUntil.getTime() < end ? waitUntil : new Date(end) });
@@ -194,7 +221,7 @@ type Composed = TakingReplyInput;
 
 /** The rows a list means, in the order of its offers. */
 const optionsOf = ({ list }: TakingContent): readonly ListOption[] | null =>
-  list && list.offers.length > 0 ? list.offers.map(({ optionId, agencyId, total }) => ({ optionId, agencyId, total })) : null;
+  list && list.offers.length > 0 ? shownOffers(list.offers).map(({ optionId, agencyId, total }) => ({ optionId, agencyId, total })) : null;
 
 /** What the buyer wrote lately and the last lines of the chat, for the writer. */
 async function recentChatOf(chatId: ChatId, newest: ChatMessageId | null, deps: AdvanceOrderTakingDependencies):
@@ -205,10 +232,24 @@ async function recentChatOf(chatId: ChatId, newest: ChatMessageId | null, deps: 
   return ok({ recentChat: recent.data.map(({ from, text }) => ({ from, text })), buyerText: recent.data.findLast((line) => line.from === "buyer")?.text ?? "" });
 }
 
+type Planned = Readonly<{ taking: OrderTaking; plan: PlannedTaking | null; finished: FinishReason | null }>;
+
+/** What was decided about a taking, once committed; only kinds, never values. */
+function reportPlan(companyId: CompanyId, { taking, plan, finished }: Planned, facts: TakingFacts | null, deps: AdvanceOrderTakingDependencies) {
+  const ids = { companyId, takingId: taking.id, orderId: taking.orderId };
+  if (plan && facts) {
+    const { step } = plan;
+    deps.log.info({ event: "order_taking_planned", ...ids, state: takingStateOf(facts.state), step: step.kind, purpose: step.kind === "write" ? step.purpose : undefined,
+      missing: facts.state.draft.missing, messagesSent: facts.state.messages.filter((message) => message.state === "sent" || message.state === "in_doubt").length,
+      waitUntil: step.kind === "wait" ? step.until : undefined }, "order_taking_planned");
+  }
+  if (finished) deps.log.info({ event: "order_taking_finished", ...ids, closing: false, reason: finished }, "order_taking_finished");
+}
+
 /** Plans a taking with its chat locked; writes, with no transaction open, the message it calls for and saves it. */
 async function planAndWrite(companyId: CompanyId, taking: OrderTaking, facts: TakingFacts | null, deps: AdvanceOrderTakingDependencies, signal: AbortSignal):
   Done<Composed | null> {
-  const planned = await deps.transaction(async (): Done<Readonly<{ taking: OrderTaking; plan: PlannedTaking | null }> | null> => {
+  const planned = await deps.transaction(async (): Done<Planned | null> => {
     const current = await unchanged(taking, deps);
     if (!current.success) return current;
     if (!current.data) return ok(null);
@@ -217,22 +258,28 @@ async function planAndWrite(companyId: CompanyId, taking: OrderTaking, facts: Ta
       const told = await recordNotices(current.data, plan, facts.newestMessageId, deps);
       if (!told.success) return told;
     }
-    if (plan?.step.kind === "write") return ok({ taking: current.data, plan });
-    const done = plan?.step.kind === "end" ? await finish(current.data, deps)
-      : await rest(current.data, plan?.step.kind === "wait" ? plan.step.until : null, deps);
-    return done.success ? ok(null) : done;
+    if (plan?.step.kind === "write") return ok({ taking: current.data, plan, finished: null });
+    if (plan?.step.kind === "end") {
+      const ended = await finish(current.data, deps);
+      return ended.success ? ok({ taking: current.data, plan, finished: facts!.state.order?.cancelled ? "order_cancelled" : "order_paid" }) : ended;
+    }
+    const rested = await rest(current.data, plan?.step.kind === "wait" ? plan.step.until : null, deps);
+    return rested.success ? ok({ taking: current.data, plan, finished: rested.data }) : rested;
   });
   if (!planned.success) return planned;
-  const step = planned.data?.plan?.step;
-  if (!planned.data || step?.kind !== "write") return ok(null);
+  if (!planned.data) return ok(null);
+  reportPlan(companyId, planned.data, facts, deps);
+  const step = planned.data.plan?.step;
+  if (step?.kind !== "write") return ok(null);
   const newest = facts!.newestMessageId;
   const chat = await recentChatOf(taking.chatId, newest, deps);
   if (!chat.success) return chat;
   const replyId = deps.newReplyId();
   const written = await deps.composeTakingText({ companyId, replyId, content: step.content, purpose: step.purpose, ...chat.data }, signal);
   const reply: Composed = { id: replyId, takingId: taking.id, chatId: taking.chatId, purpose: step.purpose, content: step.content, options: optionsOf(step.content), ...written };
+  const planSeen = planned.data.taking;
   return deps.transaction(async (): Done<Composed | null> => {
-    const current = await unchanged(planned.data!.taking, deps);
+    const current = await unchanged(planSeen, deps);
     if (!current.success) return current;
     if (!current.data) return ok(null);
     const saved = await deps.saveTakingReply(reply);
@@ -245,7 +292,7 @@ async function planAndWrite(companyId: CompanyId, taking: OrderTaking, facts: Ta
   });
 }
 
-type Claimed = Readonly<{ id: BuyerReplyId; content: TakingContent; text: string; mark: Date; firstOfHandover: boolean }>;
+type Claimed = Readonly<{ id: BuyerReplyId; purpose: TakingPurpose; content: TakingContent; text: string; mark: Date; firstOfHandover: boolean }>;
 
 /** The second look, on current data, right before sending: it claims the send, or ends the message when it does not leave. */
 async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerReplyId, facts: TakingFacts, deps: AdvanceOrderTakingDependencies): Done<Claimed | null> {
@@ -260,8 +307,11 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
     const moved = await deps.settleReply(saved.id, { state: "saved", sendStartedAt }, status, now);
     if (!moved.success) return moved;
     if (moved.data && (status.kind === "in_doubt" || status.kind === "not_sent")) {
-      const told = await tellNotSent(taking, saved.id, deps);
-      if (!told.success) return told;
+      // A product without stock has its own notice, which the next plan records.
+      if (!(status.kind === "not_sent" && status.reason === "out_of_stock")) {
+        const told = await tellNotSent(taking, saved.id, deps);
+        if (!told.success) return told;
+      }
     }
     const due = await deps.updateTaking(taking.id, { dueAt: now });
     return due.success ? ok(null) : due;
@@ -272,12 +322,14 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
   if (!current.success) return current;
   const settings = await deps.findSettings(input.companyId);
   if (!settings.success) return settings;
-  const own = await deps.findOwnExternalIds(input.chatId);
+  const own = await deps.findOwnMessages(input.chatId, new Date(taking.handedOverAt.getTime() - ownCopyMinutes * 60_000));
   if (!own.success) return own;
-  const sellerLast = await deps.findLastSellerMessageTime(input.chatId, own.data);
-  if (!sellerLast.success) return sellerLast;
+  const outgoing = await deps.findOutgoingMessagesSince(input.chatId, taking.handedOverAt);
+  if (!outgoing.success) return outgoing;
   const live = current.data.find(({ id }) => id === taking.id);
-  if (!live || live.returnedAt || (sellerLast.data && sellerLast.data > live.handedOverAt)) return end({ kind: "cancelled", reason: "seller_wrote" }, null);
+  // A copy of Yoyos's own message, also one still in doubt, is not the seller writing.
+  const sellerWrote = (since: Date) => outgoing.data.some((message) => message.at > since && !isOwnMessage(message, own.data));
+  if (!live || live.returnedAt || sellerWrote(live.handedOverAt)) return end({ kind: "cancelled", reason: "seller_wrote" }, null);
   if (isStopped(live, settings.data)) return end({ kind: "cancelled", reason: "switched_off" }, null);
   if (!facts.state.windowOpen) return end({ kind: "not_sent", reason: "window_closed" }, null);
   if (facts.state.withoutStock.length > 0) return end({ kind: "not_sent", reason: "out_of_stock" }, null);
@@ -286,7 +338,7 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
   let { content, text } = saved;
   if (!isDeepStrictEqual(step.content, content)) {
     content = step.content;
-    text = takingText(content, saved.purpose);
+    text = deps.takingTexts.text(content, saved.purpose);
     const rewritten = await deps.rewriteTakingReply({ id: saved.id, takingId: taking.id, chatId: saved.chatId, purpose: saved.purpose, content,
       options: optionsOf(content), text, writtenBy: "fixed" });
     if (!rewritten.success) return rewritten;
@@ -295,14 +347,17 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
   const started = await deps.markSendStarted(saved.id, null, now);
   if (!started.success) return started;
   const firstOfHandover = !facts.state.messages.some((message) => message.sendStartedAt !== null && message.sendStartedAt >= taking.handedOverAt);
-  return ok(started.data ? { id: saved.id, content, text, mark: now, firstOfHandover } : null);
+  return ok(started.data ? { id: saved.id, purpose: saved.purpose, content, text, mark: now, firstOfHandover } : null);
 }
 
-const tellNotSent = (taking: OrderTaking, replyId: BuyerReplyId, deps: AdvanceOrderTakingDependencies) =>
-  deps.recordTeamNotice({ kind: "message_not_sent", data: {}, dedupeKey: `not_sent:${replyId}`, orderId: taking.orderId, messageId: taking.handoverMessageId });
+async function tellNotSent(taking: OrderTaking, replyId: BuyerReplyId, deps: AdvanceOrderTakingDependencies): Done<unknown> {
+  const messageId = await noticeMessageOf(taking, null, deps);
+  if (!messageId.success) return messageId;
+  return deps.recordTeamNotice({ kind: "message_not_sent", data: {}, dedupeKey: `not_sent:${replyId}`, orderId: taking.orderId, messageId: messageId.data });
+}
 
 /** The last transaction: the result, what the seller hears of it and the next look. */
-async function settle(taking: OrderTaking, claimed: Claimed, outcome: SendOutcome, deps: AdvanceOrderTakingDependencies): Done {
+async function settle(input: AdvanceChat, taking: OrderTaking, claimed: Claimed, outcome: SendOutcome, deps: AdvanceOrderTakingDependencies): Done {
   return deps.transaction(async (): Done => {
     const locked = await deps.lockContact(taking.contactId);
     if (!locked.success) return locked;
@@ -328,7 +383,7 @@ async function settle(taking: OrderTaking, claimed: Claimed, outcome: SendOutcom
         : await tellNotSent(taking, claimed.id, deps);
       if (!told.success) return told;
     }
-    deps.log[status.kind === "sent" ? "info" : "warn"]({ event: "buyer_reply_settled", takingId: taking.id, replyId: claimed.id, state: status.kind,
+    deps.log[status.kind === "sent" ? "info" : "warn"]({ event: "buyer_reply_settled", companyId: input.companyId, takingId: taking.id, replyId: claimed.id, purpose: claimed.purpose, state: status.kind,
       reason: status.kind === "not_sent" ? status.reason : undefined }, "buyer_reply_settled");
     const due = await deps.updateTaking(taking.id, { dueAt: now });
     return due.success ? ok(null) : due;
@@ -336,8 +391,9 @@ async function settle(taking: OrderTaking, claimed: Claimed, outcome: SendOutcom
 }
 
 /** Takes a saved message of a taking to its end. */
-async function deliver(input: AdvanceChat, taking: OrderTaking, replyId: BuyerReplyId, deps: AdvanceOrderTakingDependencies, context: AdvanceContext): Done {
-  const facts = await takeFacts(input.companyId, taking, false, deps);
+async function deliver(input: AdvanceChat, taking: OrderTaking, replyId: BuyerReplyId, deps: AdvanceOrderTakingDependencies, context: AdvanceContext,
+  quotes: TakingQuotes): Done {
+  const facts = await takeFacts(input.companyId, taking, false, deps, quotes);
   if (!facts.success) return facts;
   const looked = await deps.transaction(() => lastLook(input, taking, replyId, facts.data, deps));
   if (!looked.success) return looked;
@@ -348,13 +404,14 @@ async function deliver(input: AdvanceChat, taking: OrderTaking, replyId: BuyerRe
     return locked.success ? deps.markSendStarted(claimed.id, claimed.mark, null) : locked;
   });
   const delivered = await deliverReply({ companyId: input.companyId, replyId: claimed.id, chatId: input.chatId, mark: claimed.mark,
-    message: takingMessage(claimed.id, claimed.content, claimed.text), afterLimit: claimed.firstOfHandover ? "try" : "stop" }, context, { ...deps, release });
+    message: deps.takingTexts.message(claimed.id, claimed.content, claimed.text), afterLimit: claimed.firstOfHandover ? "try" : "stop" }, context, { ...deps, release });
   if (!delivered.success) return delivered;
-  return delivered.data === "lost" ? ok(null) : settle(taking, claimed, delivered.data, deps);
+  return delivered.data === "lost" ? ok(null) : settle(input, taking, claimed, delivered.data, deps);
 }
 
 /** A saved message is delivered while its taking is in progress, and ended otherwise. Answers whether one was delivered. */
-async function resume(input: AdvanceChat, takings: readonly OrderTaking[], inProgress: readonly OrderTaking[], deps: AdvanceOrderTakingDependencies, context: AdvanceContext):
+async function resume(input: AdvanceChat, takings: readonly OrderTaking[], inProgress: readonly OrderTaking[], deps: AdvanceOrderTakingDependencies, context: AdvanceContext,
+  quotes: TakingQuotes):
   Done<boolean> {
   const saved = await deps.findSavedTakingReply(input.chatId);
   if (!saved.success) return saved;
@@ -362,7 +419,7 @@ async function resume(input: AdvanceChat, takings: readonly OrderTaking[], inPro
   const { id, takingId, sendStartedAt } = saved.data;
   const taking = inProgress.find((candidate) => candidate.id === takingId);
   if (taking) {
-    const delivered = await deliver(input, taking, id as BuyerReplyId, deps, context);
+    const delivered = await deliver(input, taking, id as BuyerReplyId, deps, context, quotes);
     return delivered.success ? ok(true) : delivered;
   }
   const ended = await deps.transaction(async () => {
@@ -383,17 +440,18 @@ async function advance(input: AdvanceChat, deps: AdvanceOrderTakingDependencies,
     const left = await leaveReplies(input.chatId, inProgress[0]!, deps);
     if (!left.success) return left;
   }
-  const resumed = await resume(input, found.data, inProgress, deps, context);
+  const quotes: TakingQuotes = new Map();
+  const resumed = await resume(input, found.data, inProgress, deps, context, quotes);
   if (!resumed.success) return resumed;
   if (resumed.data) return advanced;
   for (const [position, taking] of found.data.entries()) {
     const stopped = isStopped(taking, settings.data);
-    const saved = await saveData(input.companyId, taking, stopped, deps);
+    const saved = await saveData(input.companyId, taking, stopped, deps, quotes);
     if (!saved.success) return saved;
     const written = await planAndWrite(input.companyId, saved.data.taking, saved.data.facts, deps, context.signal);
     if (!written.success) return written;
     if (!written.data) continue;
-    const delivered = await deliver(input, saved.data.taking, written.data.id, deps, context);
+    const delivered = await deliver(input, saved.data.taking, written.data.id, deps, context, quotes);
     if (!delivered.success) return delivered;
     // One message per run: the other takings of the chat are due again at once.
     for (const other of found.data.slice(position + 1)) {
@@ -430,10 +488,9 @@ export async function giveUpOnTaking(input: AdvanceChat, deps: AdvanceOrderTakin
       const told = await tellNotSent(taking, saved.data.id as BuyerReplyId, deps);
       if (!told.success) return told;
     }
-    // Nothing of the chat stays due: the next message or handover brings it back.
+    // Nothing of the chat stays due at once: the next message or handover brings it back. One without an order still has to end.
     for (const { id, orderId } of found.data) {
-      if (!orderId) continue;
-      const rested = await deps.updateTaking(id, { dueAt: null });
+      const rested = await deps.updateTaking(id, { dueAt: orderId ? null : new Date(deps.clock().getTime() + deps.capabilities.pendingTtlMs) });
       if (!rested.success) return rested;
     }
     return ok(null);

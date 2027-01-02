@@ -83,7 +83,7 @@ test("a refused handover publishes its notice", () => inCompany(async (companyId
   const ports: SellerOrderPorts = {
     readPurchase: async () => ok({ orderId: null, closed: false, hasPayment: false, products: [], lacking: [], hasClearProduct: false, leftOut: false,
       withoutStock: null, since: null }),
-    readHandover: async () => ok({ handsOver: "yes", data: null }),
+    readHandover: async () => ok({ handsOver: "yes", data: null, language: null }),
     startConditions: async () => ok({ hasPaymentMethod: true, hasDeliveryMethod: true }),
     hasOutcome: async () => ok(false),
     recordOutcome: async () => ok(null),

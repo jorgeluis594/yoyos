@@ -5,10 +5,11 @@ import type { Money } from "@shared/money";
 import type { Locations } from "@shared/locations";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { CreatedQuotation, CreateQuotationError, CreateQuotationInput } from "@core/src/features/delivery-settings/application/create-quotation";
-import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
-import type { DeliverySettings, PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
-import type { QuotationId, QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
-import { agencyChoices, type AgencyChoices, type TotaledRate } from "@core/src/features/delivery-settings/domain/agency-choices";
+import type { DeliveryExtraFee, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
+import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
+import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
+import { agencyChoices, type TotaledRate } from "@core/src/features/delivery-settings/domain/agency-choices";
 
 /** `withZone` is the seller's quotation read by a client that shows discounts; `withDispatch`, a client that reads dispatch days. */
 export function toRateContract(quoted: QuotedDeliveryRate, locations: Locations, { withZone, withDispatch }: Readonly<{ withZone: boolean; withDispatch: boolean }>) {
@@ -40,17 +41,7 @@ export function totalQuotedRates(rates: CreatedQuotation["rates"], locations: Lo
 }
 
 export type QuoteForChatInput = CreateQuotationInput & Readonly<{ companyId: CompanyId; products: Money; kept?: FreeDeliveryTerms | null }>;
-export type ChatQuote = Readonly<{
-  quotationId: QuotationId;
-  locations: Locations;
-  /** Home options in the order of the quotation. */
-  home: readonly Extract<TotaledRate, { method: "home" }>[];
-  /** Agencies in the checkout's order, each once at its lowest price. */
-  agencies: AgencyChoices;
-  /** The option of each quoted rate, which an agency choice does not carry. */
-  optionOfRate: ReadonlyMap<string, DeliveryOptionId>;
-  pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;
-}>;
+export type { ChatQuote };
 export type QuoteForChatError = CreateQuotationError | Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_QUOTED_TOTAL"; message: string }>;
 export type QuoteForChatDependencies = Readonly<{
   createQuotation: (input: CreateQuotationInput) => Promise<Result<CreatedQuotation, CreateQuotationError>>;

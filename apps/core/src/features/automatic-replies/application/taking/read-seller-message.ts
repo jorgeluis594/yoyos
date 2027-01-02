@@ -12,11 +12,10 @@ import { takingOf } from "@core/src/features/automatic-replies/domain/taking/tak
 import type { NewTaking, TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 import type { RecentChatMessage } from "@core/src/features/chats/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import type { SellerMessage, SellerMessageResult, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
+import type { HandoverAnswer, SellerMessage, SellerMessageResult, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ContactId, OrderId } from "@core/src/features/orders/domain/order";
 import type { HandoverInput } from "@core/src/features/orders/domain/reader/readings";
-import type { ReadTakenData } from "@core/src/features/orders/domain/taken-words";
 import type { TakingPurchase } from "@core/src/features/orders/domain/taking-purchase";
 import type { TeamNotice } from "@core/src/features/orders/domain/team-notice";
 
@@ -126,7 +125,7 @@ async function takeBack(message: SellerMessage, unclear: TeamNotice | null, deps
 }
 
 /** Starts the taking of the purchase, or goes on with its unfinished one; or tells the seller why not. */
-async function handOver(message: SellerMessage, data: ReadTakenData | null, purchase: TakingPurchase, deps: ReadSellerMessageDependencies): Done<Handed> {
+async function handOver(message: SellerMessage, { data, language }: Pick<HandoverAnswer, "data" | "language">, purchase: TakingPurchase, deps: ReadSellerMessageDependencies): Done<Handed> {
   const conditions = await deps.startConditions(message.companyId);
   if (!conditions.success) return conditions;
   const buyer = await deps.findLastBuyerMessage(message.chatId);
@@ -157,7 +156,7 @@ async function handOver(message: SellerMessage, data: ReadTakenData | null, purc
       const recorded = await deps.recordOutcome(message.messageId, [{ kind: "not_handed_over", reason: decision.reason }]);
       return recorded.success ? ok({ result: { kind: "not_handed_over", reason: decision.reason }, takingId: taking?.id ?? null, continued: false }) : recorded;
     }
-    const known = mergeTakenData(taking?.data ?? emptyTakenData, data ?? {});
+    const known = mergeTakenData(taking?.data ?? emptyTakenData, { ...data, language });
     const handed = { handoverMessageId: message.messageId, handedOverAt: message.receivedAt, dueAt: now, data: known };
     let takingId = taking?.id ?? null;
     if (taking) {
@@ -211,7 +210,7 @@ export async function readSellerMessage(message: SellerMessage, deps: ReadSeller
   const answer = await deps.readHandover(message, { sellerText: message.text!, purchase: purchase.data, context: context.data.lines }, context.data.ids, signal);
   if (!answer.success) return answer;
   if (answer.data.handsOver === "yes") {
-    const handed = await handOver(message, answer.data.data, purchase.data, deps);
+    const handed = await handOver(message, answer.data, purchase.data, deps);
     if (!handed.success) return handed;
     const { result, takingId, continued } = handed.data;
     if (result.kind !== "ignored") reportHandover(message, startedAt, { result: result.kind, reason: result.kind === "not_handed_over" ? result.reason : undefined, takingId, continued }, deps);

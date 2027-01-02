@@ -162,21 +162,18 @@ export const rewriteTakingReply = (reply: TakingReplyWrite): Promise<Result<bool
   return ok(rewritten.count === 1);
 });
 
-/**
- * The chats of up to `limit` due takings. A taking with an order moves its due time ahead in the same statement; one without keeps it,
- * because it is the moment it ends.
- */
+/** The chats of up to `limit` due takings, whose due time moves ahead in the same statement. */
 export const takeDueTakings = (now: Date, later: Date, limit: number): Promise<Result<readonly ChatId[], Failure>> => guarded("unable_to_take_due_takings", async () => {
   const companyId = getCompanyId();
   const rows = await prisma.$queryRaw<{ chatId: string }[]>`
     WITH chats AS (
       SELECT "chatId" FROM "OrderTaking" WHERE "companyId" = ${companyId}::uuid AND "dueAt" <= ${now} GROUP BY "chatId" ORDER BY min("dueAt") LIMIT ${limit}
     ), due AS (
-      SELECT "id", "chatId", "orderId" FROM "OrderTaking" WHERE "companyId" = ${companyId}::uuid AND "chatId" IN (SELECT "chatId" FROM chats) AND "dueAt" <= ${now}
+      SELECT "id", "chatId" FROM "OrderTaking" WHERE "companyId" = ${companyId}::uuid AND "chatId" IN (SELECT "chatId" FROM chats) AND "dueAt" <= ${now}
       FOR UPDATE SKIP LOCKED
     ), moved AS (
       UPDATE "OrderTaking" taking SET "dueAt" = ${later} FROM due
-      WHERE taking."companyId" = ${companyId}::uuid AND taking."id" = due."id" AND due."orderId" IS NOT NULL
+      WHERE taking."companyId" = ${companyId}::uuid AND taking."id" = due."id"
     )
     SELECT "chatId" FROM due`;
   return ok([...new Set(rows.map((row) => row.chatId as ChatId))]);

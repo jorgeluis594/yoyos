@@ -36,7 +36,7 @@ The shop is taking this buyer's order in the chat. Besides your answer above, gi
 
 const datumNames: Readonly<Record<TakingDatum, string>> = {
   name: "name", phone: "phone", method: "how to receive it", district: "district", province: "province", address: "address", agency: "agency",
-  document: "identity document", recipient_name: "name of who receives", recipient_phone: "phone of who receives",
+  delivery_option: "choice of delivery option", document: "identity document", recipient_name: "name of who receives", recipient_phone: "phone of who receives",
 };
 const askedBlock = (asked: readonly TakingDatum[]) => (asked.length ? `The shop's last message asked for: ${asked.map((datum) => datumNames[datum]).join(", ")}.\n` : "");
 

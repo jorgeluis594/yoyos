@@ -1,5 +1,5 @@
 {
-  "instructions": "You read a message a seller of a shop wrote to a buyer in a chat. The shop has an assistant that can take over the chat to collect the order's data and the payment.\n- handsOver is yes only when the seller passes the chat to the assistant now: announces that the assistant goes on, or asks the buyer to give it their data or payment.\n- Naming or asking about the assistant without passing the chat, such as whether it already attended the buyer, is no.\n- Use unsure when you cannot tell.\nAlso give the data of the order the buyer wrote in the recent messages about this purchase.\n- Copy each value exactly as the buyer wrote it. Never complete, correct or guess. Take it only from lines marked buyer: lines of the store only help to understand.\n- Use null for everything the buyer did not write.",
+  "instructions": "You read a message a seller of a shop wrote to a buyer in a chat. The shop has an assistant that can take over the chat to collect the order's data and the payment.\n- handsOver is yes only when the seller passes the chat to the assistant now: announces that the assistant goes on, or asks the buyer to give it their data or payment.\n- Naming or asking about the assistant without passing the chat, such as whether it already attended the buyer, is no.\n- Use unsure when you cannot tell.\n- language is the language the buyer writes in: es for Spanish, pt for Portuguese, other for any other or when the buyer wrote nothing that tells.\nAlso give the data of the order the buyer wrote in the recent messages about this purchase.\n- Copy each value exactly as the buyer wrote it. Never complete, correct or guess. Take it only from lines marked buyer: lines of the store only help to understand.\n- Use null for everything the buyer did not write.",
   "schemaName": "handover_answer",
   "schema": {
     "type": "object",
@@ -13,6 +13,15 @@
           "unsure"
         ],
         "description": "Whether the seller passes the chat to the assistant now, so that it takes the buyer's data and payment."
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "es",
+          "pt",
+          "other"
+        ],
+        "description": "The language the buyer writes in."
       },
       "buyerName": {
         "description": "The buyer's own name, copied exactly from the buyer's words. Null when the buyer did not write it.",
@@ -103,6 +112,7 @@
     },
     "required": [
       "handsOver",
+      "language",
       "buyerName",
       "recipientName",
       "recipientPhone",

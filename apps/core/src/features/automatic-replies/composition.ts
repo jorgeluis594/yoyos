@@ -16,7 +16,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { lockContact } from "@core/src/features/contacts";
 import { automaticRepliesFeature, findFeatureSwitchedOnAt } from "@core/src/features/business-features/composition";
-import { findLastBuyerMessage, findLastSellerMessageTime, findRecentChatMessages, hasMessageBetween } from "@core/src/features/chats/composition";
+import { findLastBuyerMessage, findLastIncomingMessageId, findLastSellerMessageTime, findOutgoingMessagesSince, findRecentChatMessages, hasMessageBetween } from "@core/src/features/chats/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { findChatReplies } from "@core/src/features/automatic-replies/application/find-chat-replies";
 import { openReplyReading } from "@core/src/features/automatic-replies/application/open-reply-reading";
@@ -37,7 +37,8 @@ import { findOwnExternalIds, findSentReplies } from "@core/src/features/automati
 import { findUnsentTeamNotices } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
 import { advanceOrderTaking, giveUpOnTaking, type AdvanceOrderTakingDependencies } from "@core/src/features/automatic-replies/application/taking/advance-order-taking";
-import { composeTakingText } from "@core/src/features/automatic-replies/application/taking/compose-taking-text";
+import { takingHead, takingMessage, takingTail, takingText } from "@core/src/features/automatic-replies/presentation/taking-texts";
+import { composeTakingText, type TakingTexts } from "@core/src/features/automatic-replies/application/taking/compose-taking-text";
 import type { TakingCapabilities } from "@core/src/features/automatic-replies/application/taking/taking-capabilities";
 import { attachOrder } from "@core/src/features/automatic-replies/application/taking/attach-order";
 import { readSellerMessage } from "@core/src/features/automatic-replies/application/taking/read-seller-message";
@@ -58,6 +59,7 @@ export { composeReplyText };
 export { replyWriterFromEnv };
 
 const takingClock = () => new Date();
+const takingTexts: TakingTexts = { head: takingHead, tail: takingTail, text: takingText, message: takingMessage };
 
 /** Gives a new order to the taking of the chat that has none; inside the caller's transaction, with the chat's contact locked. */
 export const attachTakingOrder: AttachOrder = (chatId, orderId) => attachOrder(chatId, orderId, { findUnfinishedTakings, findTakingOfOrder, updateTaking, clock: takingClock });
@@ -183,9 +185,10 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
     log,
   };
   const takingDependencies: AdvanceOrderTakingDependencies = { ...dependencies, capabilities: taking, findUnfinishedTakings, findSavedTakingReply, updateTaking,
+    takingTexts, findOwnMessages, findOutgoingMessagesSince, findLastIncomingMessageId,
     findLastTurn, findTakingMessages, findReplyById, markFirstSent, saveTakingReply, rewriteTakingReply, recordTeamNotice,
     composeTakingText: (input, signal) => composeTakingText(input, { writeReply,
-      findCatalogTerms: (companyId, text) => findCatalogTerms(companyId, text, signal), formatAmount }, signal) };
+      findCatalogTerms: (companyId, text) => findCatalogTerms(companyId, text, signal), formatAmount, texts: takingTexts }, signal) };
   return {
     advanceTaking: (input: AdvanceChat, context: AdvanceContext) => withTenantIsolation(input.companyId, () => advanceOrderTaking(input, takingDependencies, context)),
     advance: (input: AdvanceChat, context: AdvanceContext) => withTenantIsolation(input.companyId, () => advanceChatReplies(input, dependencies, context)),

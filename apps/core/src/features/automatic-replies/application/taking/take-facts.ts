@@ -1,20 +1,21 @@
+import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
-import { locationsFor } from "@shared/countries/locations";
+import type { Money } from "@shared/money";
 import type { ChatTurn } from "@core/src/features/automatic-replies/application/advance-chat-replies";
 import type { TakingCapabilities, OfferedTakingDelivery } from "@core/src/features/automatic-replies/application/taking/taking-capabilities";
 import { openOptions, missingOptions } from "@core/src/features/automatic-replies/domain/option-values";
 import { isStopped as stopsReply } from "@core/src/features/automatic-replies/domain/plan-reply";
 import type { ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
 import { offeredMethods, resolveDistrict } from "@core/src/features/automatic-replies/domain/taking/delivery";
-import { bringsDelivery, buyerOf, deliveryChoice, districtOf, methodOf, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
+import { bringsDelivery, buyerOf, deliveryChoice, districtOf, methodOf, type DeliveryChoice, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
 import type { OrderTaking } from "@core/src/features/automatic-replies/domain/taking/order-taking";
-import type { TakingMessage, TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
+import { isChoice, planTaking, type TakingMessage, type TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { SaveTakenDetailsInput } from "@core/src/features/orders/application/save-taken-details";
-import type { ChatQuote } from "@core/src/features/delivery-settings/application/quote-for-chat";
+import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ReplyOrdersState } from "@core/src/features/orders/domain/reply-state";
@@ -45,69 +46,89 @@ export type TakingFacts = Readonly<{
   newestMessageId: ChatMessageId | null;
 }>;
 
-/** The part of the data that a saving of `save` leaves saved, emptied. */
-export function withoutSaved(data: TakenData, save: SaveTakenDetailsInput): TakenData {
-  const { method, place, address, agencyWords, chosen, document, recipient } = emptyTakenData;
-  return { ...data, ...(save.buyer ? { buyerName: null, phone: null } : {}),
-    ...(save.delivery ? { method, place, address, agencyWords, chosen, document, recipient } : {}) };
+/** The data after a saving of `save` made from `used`: a field the saving took is emptied unless the buyer gave another value meanwhile. */
+export function withoutSaved(current: TakenData, used: TakenData, save: SaveTakenDetailsInput): TakenData {
+  const taken: readonly (keyof TakenData)[] = [...(save.buyer ? ["buyerName", "phone"] as const : []),
+    ...(save.delivery ? ["method", "place", "address", "agencyWords", "chosen", "document", "recipient"] as const : [])];
+  return { ...current, ...Object.fromEntries(taken.filter((field) => isDeepStrictEqual(current[field], used[field])).map((field) => [field, emptyTakenData[field]])) };
 }
 
 type Pendings = Readonly<{ question: ReplyQuestion | null; stillMissing: TakingContent["stillMissing"]; withoutStock: TakingState["withoutStock"];
-  missingProducts: TakingState["missingProducts"] }>;
+  missingProducts: TakingState["missingProducts"]; /** Whether no product holds the order back. */ complete: boolean }>;
 
-/** The first product with options to choose, or else the first doubtful one, is asked; the other incomplete ones are only named. */
-function pendingsOf({ pendings, products }: ReplyOrdersState): Pendings {
-  let question: ReplyQuestion | null = null;
+const counts = (message: TakingMessage) => message.state === "sent" || message.state === "in_doubt";
+
+/**
+ * One doubtful product is asked per taking: the one a message already asked, or else the first with two candidates; it takes the question
+ * before a product that lacks options, which is only named. Any other doubtful one is never asked and holds nothing back.
+ */
+function pendingsOf({ pendings, products }: ReplyOrdersState, messages: readonly TakingMessage[]): Pendings {
+  const askedBefore = messages.flatMap((message) => counts(message) && message.content.question?.kind === "which_product" ? [message.content.question.pendingId] : []).at(-1);
+  const doubtful = pendings.flatMap((pending) => {
+    if (pending.subject.kind !== "product") return [];
+    const candidates = pending.subject.candidates.flatMap((productId) => {
+      const product = products.get(productId);
+      return product && product.variants.length > 0 ? [{ productId, name: product.name }] : [];
+    });
+    return candidates.length >= 2 ? [{ id: pending.id, candidates }] : [];
+  });
+  const chosen = askedBefore === undefined ? doubtful[0] : doubtful.find(({ id }) => id === askedBefore);
+  let question: ReplyQuestion | null = chosen ? { kind: "which_product", pendingId: chosen.id, products: chosen.candidates } : null;
   const stillMissing: TakingContent["stillMissing"][number][] = [];
   const withoutStock: TakingState["withoutStock"][number][] = [];
   const missingProducts: TakingState["missingProducts"][number][] = [];
-  const variantsFirst = [...pendings].sort((one, other) => Number(one.subject.kind === "product") - Number(other.subject.kind === "product"));
-  for (const pending of variantsFirst) {
-    if (pending.subject.kind === "variant") {
-      const product = products.get(pending.subject.productId);
-      if (!product) continue;
-      const options = missingOptions(product, pending.known).map((option) => option.name);
-      const open = openOptions(product, pending.known, pending.quantity);
-      if (open.kind === "without_stock") { withoutStock.push(product.productId); continue; }
-      missingProducts.push({ productId: product.productId, options });
-      if (open.kind === "ask" && !question) {
-        question = { kind: "options", pendingId: pending.id, quantity: pending.quantity, product: product.name, known: pending.known, options: open.options };
-      } else if (options.length > 0) stillMissing.push({ product: product.name, options });
-    } else {
-      const candidates = pending.subject.candidates.flatMap((productId) => {
-        const product = products.get(productId);
-        return product && product.variants.length > 0 ? [{ productId, name: product.name }] : [];
-      });
-      if (!question && candidates.length >= 2) question = { kind: "which_product", pendingId: pending.id, products: candidates };
-    }
+  for (const pending of pendings) {
+    if (pending.subject.kind !== "variant") continue;
+    const product = products.get(pending.subject.productId);
+    if (!product) continue;
+    const options = missingOptions(product, pending.known).map((option) => option.name);
+    const open = openOptions(product, pending.known, pending.quantity);
+    if (open.kind === "without_stock") { withoutStock.push(product.productId); continue; }
+    missingProducts.push({ productId: product.productId, options });
+    if (open.kind === "ask" && !question) {
+      question = { kind: "options", pendingId: pending.id, quantity: pending.quantity, product: product.name, known: pending.known, options: open.options };
+    } else if (options.length > 0) stillMissing.push({ product: product.name, options });
   }
-  return { question, stillMissing, withoutStock, missingProducts };
+  return { question, stillMissing, withoutStock, missingProducts, complete: !chosen && !pendings.some((pending) => pending.subject.kind === "variant") };
 }
 
-/** Whether the row the buyer touched said another total than it would now. */
-function chosenChangedIn(data: TakenData, messages: readonly TakingMessage[], offers: NonNullable<TakingContent["list"]>["offers"] | null, total: number | null): boolean {
+/** Whether the row the buyer touched said another amount than it would now: the last message that said one is the one compared. */
+function chosenChangedIn(data: TakenData, messages: readonly TakingMessage[], offers: NonNullable<TakingContent["list"]>["offers"] | null, total: Money | null): boolean {
   const { chosen } = data;
   if (!chosen) return false;
-  const sent = messages.findLast((message) => message.options !== null && (message.state === "sent" || message.state === "in_doubt"));
-  const said = sent?.options?.find((option) => option.optionId === chosen.optionId && option.agencyId === chosen.agencyId);
-  const now = offers?.find((offer) => offer.optionId === chosen.optionId && offer.agencyId === chosen.agencyId)?.total?.amount ?? total;
-  return said?.total !== undefined && said.total !== null && now !== null && now !== said.total.amount;
+  const sent = messages.findLast((message) => counts(message) && (message.content.total !== null || Boolean(message.options?.some((option) => option.total !== null))));
+  const isChosen = (option: Readonly<{ optionId: string; agencyId: string | null }>) => option.optionId === chosen.optionId && option.agencyId === chosen.agencyId;
+  const said = sent?.content.total ?? sent?.options?.find(isChosen)?.total ?? null;
+  const now = offers?.find(isChosen)?.total ?? total;
+  return said !== null && now !== null && now.amount !== said.amount;
 }
 
-/** The quote of the district, only when the step needs a price or a delivery to save. A district that cannot be quoted is not covered. */
-async function quoteFor(companyId: CompanyId, facts: DeliveryFacts, offered: OfferedTakingDelivery, capabilities: TakingCapabilities):
-  Done<Readonly<{ quote: ChatQuote | null; notCovered: boolean }>> {
-  const none = ok({ quote: null, notCovered: false });
+export type TakingQuote = Readonly<{ quote: ChatQuote | null; notCovered: boolean }>;
+/** One quote per run for the same delivery: dropped when a saving is refused, which is how a changed price is seen. */
+export type TakingQuotes = Map<string, TakingQuote>;
+
+const noQuote: TakingQuote = { quote: null, notCovered: false };
+
+/** The quote of the district of the delivery. A district that cannot be quoted is not covered. */
+async function quoteFor(companyId: CompanyId, facts: DeliveryFacts, offered: OfferedTakingDelivery, capabilities: TakingCapabilities, quotes: TakingQuotes):
+  Done<TakingQuote> {
   const { order, data } = facts;
   const method = methodOf(facts);
   const districtCode = districtOf(facts);
-  if (!order || !districtCode || (method !== "home" && method !== "agency") || (order.delivery && !bringsDelivery(data))) return none;
-  const savedAddress = order.delivery?.method === "home" ? order.delivery.destination.address : null;
+  if (!order || !districtCode || (method !== "home" && method !== "agency") || (order.delivery && !bringsDelivery(data))) return ok(noQuote);
+  const saved = order.delivery?.method === "home" ? order.delivery.destination : null;
   const discount = order.discounts?.order?.amount.amount ?? 0;
-  const quoted = await capabilities.quoteForChat({ companyId, country: offered.country as never, districtCode, address: data.address ?? savedAddress, instructions: null,
-    products: { amount: Math.round((order.itemsTotal.amount - discount) * 100) / 100, currency: order.itemsTotal.currency }, kept: order.discounts?.freeDelivery ?? null });
-  if (quoted.success) return ok({ quote: quoted.data, notCovered: false });
-  return quoted.error.code === "PERSISTENCE_UNAVAILABLE" ? err(quoted.error) : ok({ quote: null, notCovered: true });
+  const input = { companyId, country: offered.country as never, districtCode,
+    address: data.address ?? (saved && saved.districtCode === districtCode ? saved.address : null), instructions: null,
+    products: { amount: Math.round((order.itemsTotal.amount - discount) * 100) / 100, currency: order.itemsTotal.currency }, kept: order.discounts?.freeDelivery ?? null };
+  const key = JSON.stringify(input);
+  const known = quotes.get(key);
+  if (known) return ok(known);
+  const quoted = await capabilities.quoteForChat(input);
+  if (!quoted.success && quoted.error.code !== "INVALID_DISTRICT" && quoted.error.code !== "UNSUPPORTED_COUNTRY") return err(quoted.error);
+  const answer: TakingQuote = quoted.success ? { quote: quoted.data, notCovered: false } : { quote: null, notCovered: true };
+  quotes.set(key, answer);
+  return ok(answer);
 }
 
 async function pickupFor(companyId: CompanyId, facts: DeliveryFacts, offered: OfferedTakingDelivery, capabilities: TakingCapabilities): Done<DeliveryFacts["pickup"]> {
@@ -122,8 +143,14 @@ async function pickupFor(companyId: CompanyId, facts: DeliveryFacts, offered: Of
   return preview.success ? ok({ pickupPoint: offered.pickupPoint, total: preview.data.total }) : err({ code: "INVALID_STORED_DATA", message: preview.error.message });
 }
 
-/** Everything the plan of a taking reads, in one query of each kind. */
-export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: TakeFactsDependencies): Done<TakingFacts> {
+function savedRowOf(order: DeliveryFacts["order"]): TakingState["savedRow"] {
+  const delivery = order?.delivery;
+  if (!delivery || delivery.method === "store") return null;
+  return { optionId: delivery.pricing.optionId, agencyId: delivery.method === "agency" ? delivery.agency.id : null };
+}
+
+/** Everything the plan of a taking reads, in one query of each kind; a quote is asked only when the step needs a price or a delivery may be saved. */
+export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: TakeFactsDependencies, quotes: TakingQuotes): Done<TakingFacts> {
   const { capabilities } = deps;
   const turn = await deps.findLastTurn(taking.chatId, taking.handedOverAt);
   if (!turn.success) return turn;
@@ -143,77 +170,93 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
   if (!messages.success) return messages;
 
   const order = taken.data?.order ?? null;
-  const locations = locationsFor(offered.data.country);
-  const methods = offeredMethods(offered.data.pickupPoint !== null, offered.data.coverage);
+  const { locations, coverage } = offered.data;
+  const methods = offeredMethods(offered.data.pickupPoint !== null, coverage);
   const { data } = taking;
-  const district = data.place && locations ? resolveDistrict(data.place, data.method, offered.data.coverage, locations) : null;
+  const district = data.place && locations ? resolveDistrict(data.place, data.method && methods.includes(data.method) ? data.method : null, coverage, locations) : null;
   const base: DeliveryFacts = { data, order, methods, locations, district, quote: null, pickup: null };
-  // A returned taking only needs prices to save what is new.
-  const priced = !stopped && (taking.returnedAt === null || bringsDelivery(data));
-  const quoted = priced ? await quoteFor(companyId, base, offered.data, capabilities) : ok({ quote: null, notCovered: false });
-  if (!quoted.success) return quoted;
   const pickup = await pickupFor(companyId, base, offered.data, capabilities);
   if (!pickup.success) return pickup;
-  const choice = deliveryChoice({ ...base, quote: quoted.data.quote, pickup: pickup.data });
 
-  const waiting = pendingsOf(orders.data);
-  const complete = orders.data.pendings.length === 0;
+  const waiting = pendingsOf(orders.data, messages.data);
+  const { complete } = waiting;
   const lines = orders.data.order?.orderId === taking.orderId ? orders.data.order?.lines : undefined;
   const products: readonly ReplyLine[] = lines?.map(({ variantId, product, values, quantity }) => ({ variantId, product, values, quantity }))
     ?? order?.items.map((item) => ({ variantId: item.variantId, product: item.productName, values: Object.values(item.variantAttributes), quantity: item.quantity })) ?? [];
   const short = lines?.filter((line) => line.undeducted > line.stock).map((line) => line.productId) ?? [];
   const now = deps.clock();
   const countryLanguage = orders.data.countryLanguage;
+  // The last language read from the buyer, else the handover's, else the country's.
+  const spoken = language.data ? (language.data.otherLanguage ? countryLanguage : language.data.language) : data.language ?? countryLanguage;
   const discount = order?.discounts?.order?.amount ?? null;
-  const single = complete ? choice.single : null;
-  const list = complete ? choice.list : null;
-  const draft: TakingContent = {
-    language: !language.data || language.data.otherLanguage ? countryLanguage : language.data.language,
-    products,
-    stillMissing: waiting.stillMissing,
-    question: waiting.question,
-    missing: choice.missing,
-    methods: choice.missing.includes("method") ? methods : [],
-    subtotal: order && complete ? { amount: Math.round((order.itemsTotal.amount - (discount?.amount ?? 0)) * 100) / 100, currency: order.itemsTotal.currency } : null,
-    discount,
-    delivery: single?.delivery ?? null,
-    total: single?.total ?? null,
-    paymentMethods: payments.data.slice(0, 3),
-    list,
-    destination: single?.destination ?? null,
-    dispatch: null,
-  };
   const payment = taken.data?.payment ?? null;
   const known = buyerOf(data, order);
-  const save: SaveTakenDetailsInput = {
-    buyer: (data.buyerName || data.phone) && known.name && known.phone ? { name: known.name, phone: known.phone } : null,
-    delivery: choice.save,
+  const paidSince = (made: NonNullable<typeof order>["payments"][number]) => made.status === "reported" || made.status === "confirmed"
+    || (made.status === "rejected" && made.data.report.reportedAt >= taking.startedAt);
+
+  const factsWith = ({ quote, notCovered }: TakingQuote): Readonly<{ facts: TakingFacts; choice: DeliveryChoice }> => {
+    const choice = deliveryChoice({ ...base, quote, pickup: pickup.data });
+    const single = complete ? choice.single : null;
+    const list = complete ? choice.list : null;
+    const chosenChanged = chosenChangedIn(data, messages.data, list?.offers ?? null, single?.total ?? null);
+    const draft: TakingContent = {
+      language: spoken,
+      products,
+      stillMissing: waiting.stillMissing,
+      question: waiting.question,
+      missing: choice.missing,
+      methods: choice.missing.includes("method") ? methods : [],
+      subtotal: order && complete ? { amount: Math.round((order.itemsTotal.amount - (discount?.amount ?? 0)) * 100) / 100, currency: order.itemsTotal.currency } : null,
+      discount,
+      delivery: single?.delivery ?? null,
+      total: single?.total ?? null,
+      paymentMethods: payments.data.slice(0, 3),
+      list,
+      destination: single?.destination ?? null,
+      dispatch: null,
+    };
+    // A touched row that no longer says the same saves no delivery: the new amount is said first.
+    const save: SaveTakenDetailsInput = {
+      buyer: (data.buyerName || data.phone) && known.name && known.phone ? { name: known.name, phone: known.phone } : null,
+      delivery: chosenChanged ? null : choice.save,
+    };
+    return { choice, facts: {
+      save: order && (save.buyer || save.delivery) ? save : null,
+      newestMessageId: turn.data?.messageId ?? null,
+      state: {
+        takingId: taking.id,
+        now,
+        finished: taking.finishedAt !== null,
+        stopped,
+        returned: taking.returnedAt !== null,
+        handedOverAt: taking.handedOverAt,
+        order: order && { cancelled: order.cancelled, paid: payment?.status === "paid" ? "full" : (payment?.paidAmount.amount ?? 0) > 0 ? "partly" : "none" },
+        productsAlive: orders.data.pendings.length > 0,
+        held: turn.data !== null && stopsReply({ messageId: turn.data.messageId, outcomes: orders.data.outcomes.get(turn.data.messageId)!, reading: turn.data.reading,
+          waitedForPause: false }),
+        withoutStock: [...new Set([...short, ...waiting.withoutStock])],
+        windowOpen: buyer.data !== null && buyer.data.sentAt !== null && now.getTime() - buyer.data.at.getTime() < replyWindowMs,
+        captured: taking.captureWithoutOrderAt !== null || Boolean(order?.payments.some(paidSince)),
+        buyerLastAt: buyer.data?.at ?? null,
+        messages: messages.data,
+        missingNotified: taking.missingNotifiedAt !== null,
+        districtNotCovered: choice.districtNotCovered || notCovered,
+        computable: order !== null && complete && (single !== null || list !== null),
+        savedRow: savedRowOf(order),
+        chosenChanged,
+        draft,
+        missingProducts: waiting.missingProducts,
+      },
+    } };
   };
-  return ok({
-    save: order && (save.buyer || save.delivery) ? save : null,
-    newestMessageId: turn.data?.messageId ?? null,
-    state: {
-      takingId: taking.id,
-      now,
-      finished: taking.finishedAt !== null,
-      stopped,
-      returned: taking.returnedAt !== null,
-      handedOverAt: taking.handedOverAt,
-      order: order && { cancelled: order.cancelled, paid: payment?.status === "paid" ? "full" : (payment?.paidAmount.amount ?? 0) > 0 ? "partly" : "none" },
-      productsAlive: !complete,
-      held: turn.data !== null && stopsReply({ messageId: turn.data.messageId, outcomes: orders.data.outcomes.get(turn.data.messageId)!, reading: turn.data.reading,
-        waitedForPause: false }),
-      withoutStock: [...new Set([...short, ...waiting.withoutStock])],
-      windowOpen: buyer.data !== null && buyer.data.sentAt !== null && now.getTime() - buyer.data.at.getTime() < replyWindowMs,
-      captured: taking.captureWithoutOrderAt !== null || Boolean(order?.payments.some((made) => made.status === "reported" || made.status === "confirmed")),
-      buyerLastAt: buyer.data?.at ?? null,
-      messages: messages.data,
-      missingNotified: taking.missingNotifiedAt !== null,
-      districtNotCovered: choice.districtNotCovered || quoted.data.notCovered,
-      computable: order !== null && complete && (single !== null || list !== null),
-      chosenChanged: chosenChangedIn(data, messages.data, list?.offers ?? null, single?.total.amount ?? null),
-      draft,
-      missingProducts: waiting.missingProducts,
-    },
-  });
+
+  const unpriced = factsWith(noQuote);
+  // A returned taking only needs prices to save what is new.
+  if (stopped || (taking.returnedAt !== null && !bringsDelivery(data))) return ok(unpriced.facts);
+  const mayBeSaved = order !== null && bringsDelivery(data) && unpriced.choice.missing.every(isChoice);
+  const planned = planTaking(unpriced.facts.state);
+  const speaks = planned.step.kind === "write" || planned.notices.some((notice) => notice.kind === "data_missing");
+  if (!mayBeSaved && !speaks) return ok(unpriced.facts);
+  const quoted = await quoteFor(companyId, base, offered.data, capabilities, quotes);
+  return quoted.success ? ok(factsWith(quoted.data).facts) : quoted;
 }

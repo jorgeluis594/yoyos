@@ -4,7 +4,8 @@ import { locationsFor } from "@shared/countries/locations";
 import { resolveDistrict } from "@core/src/features/automatic-replies/domain/taking/delivery";
 import { deliveryChoice, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
 import { emptyTakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
-import type { ChatQuote } from "@core/src/features/delivery-settings/application/quote-for-chat";
+import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 
 const locations = locationsFor("PE")!;
 const everywhere = { departmentCodes: locations.departments.map(({ code }) => code), provinceCodes: [], districtCodes: [] };
@@ -45,5 +46,49 @@ describe("the agency of a delivery", () => {
     expect(choice.single).toMatchObject({ total: money(43), destination: { method: "agency", name: "Shalom Cayma Puente" } });
     expect(choice.missing).toContain("document");
     expect(choice.save).toBeNull();
+  });
+});
+
+const homeRate = (optionId: string, name: string) => ({ method: "home", id: `rate-${optionId}`, optionId, name, price: money(8), deliveryPayment: "prepaid",
+  extraFee: null, orderTotal: money(43), deliveryCharge: money(8) });
+const homeQuote = (...options: string[]) => ({ quotationId: "quotation", locations, agencies: { level: "none", choices: [] }, pickup: null, optionOfRate: new Map(),
+  home: options.map((option) => homeRate(option, option)) }) as unknown as ChatQuote;
+const order = (delivery: unknown = null) => ({ delivery, discounts: null, itemsTotal: money(35), total: money(43), buyer: { name: "Ana Torres" },
+  buyerContact: { phone: "+51987654321" } }) as unknown as OrderAggregate;
+const savedHome = { method: "home", destination: { districtCode: "150122", address: "Av. Larco 1", instructions: "Timbre 2", district: "Miraflores" },
+  pricing: { optionId: "express", deliveryPayment: "prepaid", extraFee: null }, recipient: { name: "Ana Torres", phone: "+51987654321", identity: { kind: "absent" } } };
+const homeFacts = (changes: Partial<DeliveryFacts> = {}): DeliveryFacts => ({ data: { ...emptyTakenData, method: "home", place: { district: "Cayma", province: null },
+  address: "Av. Cayma 412" }, order: order(), methods: ["home"], locations, district: { kind: "covered", code: "040103" as never }, quote: homeQuote("express", "same-day"),
+  pickup: null, ...changes });
+
+describe("the home delivery of an order", () => {
+  test("several options are a datum asked with their list, also before the quote", () => {
+    const choice = deliveryChoice(homeFacts());
+    expect(choice.missing).toEqual(["delivery_option"]);
+    expect(choice.list?.offers).toHaveLength(2);
+    expect(deliveryChoice(homeFacts({ quote: null })).missing).toEqual(["delivery_option"]);
+    expect(deliveryChoice(homeFacts({ quote: homeQuote("express") })).missing).toEqual([]);
+  });
+
+  test("a way of receiving the store does not offer counts as not given", () => {
+    const choice = deliveryChoice(homeFacts({ data: { ...emptyTakenData, method: "store" }, methods: ["home", "agency"], district: null, quote: null }));
+    expect(choice.missing).toContain("method");
+  });
+
+  test("the saved address and its instructions stay only in the same district", () => {
+    const moved = { ...emptyTakenData, place: { district: "Cayma", province: null } };
+    const other = deliveryChoice(homeFacts({ data: moved, order: order(savedHome), quote: homeQuote("express") }));
+    expect(other.missing).toContain("address");
+    expect(other.save).toBeNull();
+    const same = deliveryChoice(homeFacts({ data: moved, order: order(savedHome), district: { kind: "covered", code: "150122" as never }, quote: homeQuote("express") }));
+    expect(same.save?.selection).toMatchObject({ destination: { address: "Av. Larco 1", instructions: "Timbre 2" } });
+  });
+
+  test("another recipient gives their own document", () => {
+    const saved = { method: "agency", agency: { id: "one" }, recipient: { name: "Ana Torres", phone: "+51987654321", identity: { kind: "document", document: "45678901" } } };
+    const named = (name: string) => deliveryChoice({ ...facts("puente"), data: { ...facts("puente").data, recipient: { name, phone: "+51911111111" as never } },
+      order: order(saved) });
+    expect(named("Luis Paz").missing).toContain("document");
+    expect(named("ana torres").missing).not.toContain("document");
   });
 });

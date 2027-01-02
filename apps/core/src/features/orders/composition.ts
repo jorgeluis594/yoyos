@@ -1851,9 +1851,9 @@ async function readHandoverMessage(stages: ReaderStages | null | undefined, mess
   // The trace is secondary: its failure never repeats a paid call.
   if (!saved.success) log.warn({ event: "reader_trace_save_failed", companyId: message.companyId, messageId: message.messageId, errorCode: saved.error.code }, "reader_trace_save_failed");
   if (!read.success) return err({ code: "AI_PROVIDER_UNAVAILABLE", message: read.error.message });
-  const { handsOver, words } = read.data.value;
+  const { handsOver, words, language } = read.data.value;
   const buyerTexts = input.context.filter(({ from }) => from === "buyer").map(({ text }) => text);
-  return ok({ handsOver, data: words === "unavailable" ? null : takenDataOf(words, buyerTexts) });
+  return ok({ handsOver, language, data: words === "unavailable" ? null : takenDataOf(words, buyerTexts) });
 }
 
 /** What `orders` gives `automatic-replies` to read a seller's message; built by the composition root. Calls run in the company's context. */

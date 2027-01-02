@@ -482,7 +482,7 @@ const stagesFromReader = (reader: Reader): ReaderStages => ({
   readIntent: async (input, reading) => ok({ value: reader(input.current.text, input).intent, call: stageCall("intent", reading) }),
   extractRequests: async (input, _intents, reading) => ok({ value: reader(input.current.text, input).extraction ?? [], call: stageCall("extraction", reading) }),
   chooseProducts: async (mentions, _candidates, reading) => ok({ value: (mentions[0] ? reader(mentions[0].words.text, null as never).resolutions : undefined) ?? [], call: stageCall("resolution", reading) }),
-  readHandover: async () => ok({ value: { handsOver: "no", words: nothingTaken }, call: stageCall("handover", "primary") }),
+  readHandover: async () => ok({ value: { handsOver: "no", language: null, words: nothingTaken }, call: stageCall("handover", "primary") }),
   confirms: { intent: false, extraction: false, resolution: false, handover: false },
 });
 const nothingTaken: TakenWords = { buyerName: null, recipientName: null, recipientPhone: null, phone: null, document: null, address: null,
@@ -1159,7 +1159,7 @@ test("«quiero la chompa» adds the only product its tags reach as a plain item,
         const tag = input.tagVocabulary?.find(({ id }) => id === "aa-1-13-12");
         return ok({ value: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote("la chompa") }, values: [], quantity: null, price: null, changeVerb: null, tags: tag ? [tag.id] : [] }], call: stageCall("extraction", reading) });
       },
-      readHandover: async () => ok({ value: { handsOver: "no", words: nothingTaken }, call: stageCall("handover", "primary") }),
+      readHandover: async () => ok({ value: { handsOver: "no", language: null, words: nothingTaken }, call: stageCall("handover", "primary") }),
       chooseProducts: async (mentions, _candidates, reading) => ok({ value: mentions.map(({ request, candidateIds }) => ({ request, kind: "chosen" as const, productId: candidateIds![0]!, values: [] })), call: stageCall("resolution", reading) }),
       confirms: { intent: false, extraction: false, resolution: false, handover: false },
     };
@@ -2891,7 +2891,7 @@ test("the mark is sent only to a client with the header", () => withFixture(asyn
 describe("an order taking", () => {
   const keyword = "yoyos";
   const answers = (words: Partial<TakenWords> = {}, handsOver: HandoverReading["handsOver"] = "yes"): HandoverReading =>
-    ({ handsOver, words: { ...nothingTaken, ...words } });
+    ({ handsOver, language: null, words: { ...nothingTaken, ...words } });
 
   /** The capabilities of automatic replies with a scripted handover stage; `seen` keeps what each call read. */
   function handover(reading: HandoverReading = answers()) {

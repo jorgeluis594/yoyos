@@ -1,4 +1,5 @@
 import type { Money } from "@shared/money";
+import { isChoice } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
 import { maxListRows, optionList } from "@core/src/features/automatic-replies/domain/taking/option-list";
 import type { TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import type { TakingContent, TakingDelivery, TakingOffer, TakingPaymentMethod } from "@core/src/features/automatic-replies/domain/taking/taking-content";
@@ -59,7 +60,7 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     stillMissing: (data) => `Para terminar tu pedido falta: ${data}.`,
     also: (data) => `Además, envíame: ${data}.`,
     data: { name: "tu nombre y apellido", phone: "tu número de teléfono", district: "tu distrito", province: "la provincia de tu distrito",
-      address: "tu dirección", agency: "tu agencia", document: "el DNI de quien recoge", recipient_name: "el nombre de quien recibe",
+      address: "tu dirección", agency: "tu agencia", delivery_option: "cuál entrega prefieres", document: "el DNI de quien recoge", recipient_name: "el nombre de quien recibe",
       recipient_phone: "el teléfono de quien recibe" },
     method: (ways) => `cómo lo quieres recibir${ways ? ` (${ways})` : ""}`,
     ways: { home: "a domicilio, con tu dirección", agency: "por agencia, con el DNI de quien recoge", store: "recojo en tienda" },
@@ -93,7 +94,7 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     stillMissing: (data) => `Para terminar seu pedido falta: ${data}.`,
     also: (data) => `Além disso, envie: ${data}.`,
     data: { name: "seu nome e sobrenome", phone: "seu número de telefone", district: "seu distrito", province: "a província do seu distrito",
-      address: "seu endereço", agency: "sua agência", document: "o documento de quem retira", recipient_name: "o nome de quem recebe",
+      address: "seu endereço", agency: "sua agência", delivery_option: "qual entrega prefere", document: "o documento de quem retira", recipient_name: "o nome de quem recebe",
       recipient_phone: "o telefone de quem recebe" },
     method: (ways) => `como quer receber${ways ? ` (${ways})` : ""}`,
     ways: { home: "em casa, com seu endereço", agency: "por agência, com o documento de quem retira", store: "retirada na loja" },
@@ -122,8 +123,9 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
 const amountText = (money: Money) => formatAmount(money);
 const listKind = (offers: readonly TakingOffer[]) => (offers.some((offer) => offer.agencyId !== null) ? "agency" : "home");
 
-function dataText({ missing, methods }: TakingContent, text: Texts): string | null {
-  const named = missing.map((datum) => datum === "method"
+function dataText({ missing, methods, list }: TakingContent, text: Texts): string | null {
+  // What a list is chosen from is not asked again in words.
+  const named = missing.filter((datum) => !list || !isChoice(datum)).map((datum) => datum === "method"
     ? text.method(methods.length > 0 ? listOf(methods.map((method) => text.ways[method]), text.or) : null) : text.data[datum]);
   return named.length > 0 ? listOf(named, text.and) : null;
 }
@@ -132,6 +134,14 @@ function deliveryText(delivery: TakingDelivery, text: Texts): string {
   if (delivery.method === "store") return text.pickup;
   const cost = delivery.cost && delivery.cost.amount > 0 ? amountText(delivery.cost) : null;
   return delivery.paidAtDestination ? text.deliveryAtDestination(cost) : text.delivery(cost);
+}
+
+const feeText = ({ extraFee }: TakingDelivery, text: Texts) => extraFee
+  ? [(extraFee.paidAtDestination ? text.feeAtDestination : text.fee)(extraFee.name, amountText(extraFee.amount))] : [];
+
+/** With no total said, only what is paid there. */
+function paidThere(delivery: TakingDelivery, text: Texts): readonly string[] {
+  return [...(delivery.paidAtDestination ? [deliveryText(delivery, text)] : []), ...(delivery.extraFee?.paidAtDestination ? feeText(delivery, text) : [])];
 }
 
 const paymentText = (method: TakingPaymentMethod, text: Texts) => method.kind === "wallet"
@@ -161,6 +171,7 @@ export function takingTail(content: TakingContent, purpose: TakingPurpose): stri
   const notes = listNotes(content, text);
   const pay = content.paymentMethods.length > 0 ? [text.pay(content.paymentMethods.map((method) => paymentText(method, text)).join(` ${text.or} `))] : [];
   const subtotalLine = subtotal ? [text.subtotal(amountText(subtotal))] : [];
+  const agency = !list && destination?.method === "agency" ? [text.agency(destination.name, destination.address)] : [];
   if (purpose === "total") {
     if (list) {
       return [...notes.widened, ...subtotalLine, text.chooseWithTotal[listKind(list.offers)], ...notes.notListed, ...pay,
@@ -169,15 +180,15 @@ export function takingTail(content: TakingContent, purpose: TakingPurpose): stri
     const amounts = delivery && total ? [
       ...(discount && discount.amount > 0 ? [text.discount(amountText(discount))] : []),
       deliveryText(delivery, text),
-      ...(delivery.extraFee ? [(delivery.extraFee.paidAtDestination ? text.feeAtDestination : text.fee)(delivery.extraFee.name, amountText(delivery.extraFee.amount))] : []),
+      ...feeText(delivery, text),
       text.total(amountText(total)),
     ] : subtotalLine;
-    return [...amounts, ...pay, ...(data ? [text.also(data)] : [])].join(" ");
+    return [...agency, ...amounts, ...pay, ...(data ? [text.also(data)] : [])].join(" ");
   }
-  const agency = !list && destination?.method === "agency" ? [text.agency(destination.name, destination.address)] : [];
+  const there = agency.length > 0 && delivery ? paidThere(delivery, text) : [];
   const asked = data ? [purpose === "data" ? text.send(data) : text.stillMissing(data)] : [];
   const choose = list ? [text.choose[listKind(list.offers)], ...notes.notListed] : [];
-  return [...notes.widened, ...agency, ...subtotalLine, ...asked, ...choose].join(" ");
+  return [...notes.widened, ...agency, ...there, ...subtotalLine, ...asked, ...choose].join(" ");
 }
 
 const joined = (head: string, tail: string) => [head, tail].filter(Boolean).join(" ");
@@ -193,10 +204,10 @@ export function takingMessage(replyId: string, content: TakingContent, text: str
   const rows = optionList(replyId, list.offers, {
     other: words.other,
     total: ({ total, atDestination, agencyId }) => {
-      const paidNow = words.rowTotal(amountText(total!));
+      const paidNow = total === null ? "" : words.rowTotal(amountText(total));
       if (atDestination.amount === null && !atDestination.unpricedDelivery) return paidNow;
       const later = words.onReceiving[agencyId === null ? "home" : "agency"](atDestination.amount && amountText(atDestination.amount), atDestination.unpricedDelivery);
-      return `${paidNow} ${later}`;
+      return [paidNow, later].filter(Boolean).join(" ");
     },
   });
   return { kind: "list", text, button: words.button[kind], sectionTitle: words.section[kind], rows: rows as [typeof rows[number], ...typeof rows] };

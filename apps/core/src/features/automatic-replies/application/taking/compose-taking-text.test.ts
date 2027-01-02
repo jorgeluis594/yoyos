@@ -4,6 +4,7 @@ import { composeTakingText } from "@core/src/features/automatic-replies/applicat
 import type { WrittenDraft } from "@core/src/features/automatic-replies/application/write-reply";
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
+import { takingHead, takingMessage, takingTail, takingText } from "@core/src/features/automatic-replies/presentation/taking-texts";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { formatAmount } from "@core/src/shared/presentation/format-amount";
 
@@ -19,6 +20,7 @@ const compose = (text: string) => composeTakingText({ companyId: "company" as Co
   writeReply: async () => ({ success: true, data: { sentences: [{ about: "change", position: 0, text }], model: "model", usage: null, costUsd: null } satisfies WrittenDraft }),
   findCatalogTerms: async () => ({ success: true, data: { productNames: [], values: [] } }),
   formatAmount,
+  texts: { head: takingHead, tail: takingTail, text: takingText, message: takingMessage },
 }, new AbortController().signal);
 
 describe("the text of a taking message", () => {

@@ -10,6 +10,7 @@ const instructions = `You read a message a seller of a shop wrote to a buyer in 
 - handsOver is yes only when the seller passes the chat to the assistant now: announces that the assistant goes on, or asks the buyer to give it their data or payment.
 - Naming or asking about the assistant without passing the chat, such as whether it already attended the buyer, is no.
 - Use unsure when you cannot tell.
+- language is the language the buyer writes in: es for Spanish, pt for Portuguese, other for any other or when the buyer wrote nothing that tells.
 Also give the data of the order the buyer wrote in the recent messages about this purchase.
 - Copy each value exactly as the buyer wrote it. Never complete, correct or guess. Take it only from lines marked buyer: lines of the store only help to understand.
 - Use null for everything the buyer did not write.`;
@@ -26,9 +27,11 @@ export function renderHandoverInput({ sellerText, purchase, context }: HandoverI
   return assemble(lines);
 }
 
+const language = z.enum(["es", "pt", "other"]).describe("The language the buyer writes in.");
+
 const jsonSchema = (() => {
-  const own = z.toJSONSchema(z.strictObject({ handsOver }), { target: "draft-7" }) as { properties: Record<string, unknown> };
-  return { type: "object", additionalProperties: false, properties: { ...own.properties, ...takenWordsJson.properties }, required: ["handsOver", ...takenWordsJson.required] };
+  const own = z.toJSONSchema(z.strictObject({ handsOver, language }), { target: "draft-7" }) as { properties: Record<string, unknown> };
+  return { type: "object", additionalProperties: false, properties: { ...own.properties, ...takenWordsJson.properties }, required: ["handsOver", "language", ...takenWordsJson.required] };
 })();
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -38,7 +41,9 @@ export const createHandoverVersion = (maxChars: number): StageVersion<HandoverIn
   renderInput: (input) => renderHandoverInput(input, maxChars),
   parse: (answer) => {
     const parsed = isRecord(answer) ? handsOver.safeParse(answer.handsOver) : null;
-    return parsed?.success ? { success: true, data: { handsOver: parsed.data, words: parseTakenWords(answer as Record<string, unknown>) } }
+    const said = isRecord(answer) ? language.safeParse(answer.language) : null;
+    return parsed?.success ? { success: true, data: { handsOver: parsed.data, language: said?.success && said.data !== "other" ? said.data : null,
+      words: parseTakenWords(answer as Record<string, unknown>) } }
       : { success: false, error: { code: "INVALID_AI_RESPONSE", message: "The handover answer does not match its schema" } };
   },
 });

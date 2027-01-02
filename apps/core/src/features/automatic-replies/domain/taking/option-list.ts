@@ -8,18 +8,22 @@ export const maxListRows = 10;
 export type OptionListLabels = Readonly<{
   /** The last row when more offers exist than fit. */
   other: string;
-  /** What is paid now, and what is paid on receiving. */
+  /** What is paid now, and what is paid on receiving; without a total, only the second. Empty when there is nothing to say. */
   total: (offer: TakingOffer) => string;
 }>;
 
 const cut = (text: string, length: number) => (length <= 0 ? "" : text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`);
 const folded = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
 
+/** The offers that have a row, which are the ones a row id can mean. */
+export const shownOffers = <Offer>(offers: readonly Offer[]): readonly Offer[] =>
+  offers.length > maxListRows ? offers.slice(0, maxListRows - 1) : offers;
+
 /** The rows of a list: up to 10, else the first 9 and «Otra agencia». A row id is `<replyId>:<position>`, the position in the offers. */
 export function optionList(replyId: string, offers: readonly TakingOffer[], labels: OptionListLabels): readonly ListRow[] {
-  const shown = offers.length > maxListRows ? offers.slice(0, maxListRows - 1) : offers;
+  const shown = shownOffers(offers);
   const rows = shown.map((offer, position) => {
-    const amount = offer.total === null ? "" : labels.total(offer);
+    const amount = labels.total(offer);
     const address = offer.address ? cut(offer.address, maxRowDescription - (amount ? amount.length + 3 : 0)) : "";
     return { id: `${replyId}:${position}`, title: cut(offer.name, maxRowTitle), description: [address, amount].filter(Boolean).join(" · ") || null };
   });

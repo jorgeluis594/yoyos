@@ -19,7 +19,7 @@ const missingName: TakingContent = { ...draft, missing: ["name"] };
 const state = (changes: Partial<TakingState> = {}): TakingState => ({
   takingId: "taking" as OrderTakingId, now, finished: false, stopped: false, returned: false, handedOverAt: minutesAgo(60),
   order: { cancelled: false, paid: "none" }, productsAlive: false, held: false, withoutStock: [], windowOpen: true, captured: false,
-  buyerLastAt: minutesAgo(50), messages: [], missingNotified: false, districtNotCovered: false, computable: true, chosenChanged: false,
+  buyerLastAt: minutesAgo(50), messages: [], missingNotified: false, districtNotCovered: false, computable: true, chosenChanged: false, savedRow: null,
   draft, missingProducts: [], ...changes,
 });
 const message = (purpose: TakingPurpose, sentMinutesAgo: number, content: TakingContent = draft, changes: Partial<TakingMessage> = {}): TakingMessage =>
@@ -109,5 +109,28 @@ describe("planning an order taking", () => {
   test("a fully paid order ends the taking and a partly paid one rests", () => {
     expect(stepOf({ order: { cancelled: false, paid: "full" } })).toEqual({ kind: "end" });
     expect(stepOf({ order: { cancelled: false, paid: "partly" } })).toEqual({ kind: "rest" });
+  });
+});
+
+describe("the choice of a delivery option", () => {
+  const choosing: TakingContent = { ...draft, missing: ["delivery_option"], total: null, delivery: null,
+    list: { widened: null, offers: [{ optionId: "one" as never, agencyId: null, name: "Express", courier: null, address: null, total: money(43),
+      atDestination: { amount: null, unpricedDelivery: false } }] } };
+
+  test("with only the option missing and no total said, the total goes out at once", () => {
+    expect(stepOf({ draft: choosing, buyerLastAt: minutesAgo(0), messages: [message("data", 40, missingName)] }))
+      .toMatchObject({ kind: "write", purpose: "total", content: { list: { offers: [{ name: "Express" }] } } });
+  });
+
+  test("its list stays after a capture, without totals", () => {
+    expect(contentFor(choosing, "still_missing", true).list?.offers).toMatchObject([{ total: null }]);
+  });
+
+  test("the total of the saved row changed although another row says the same amount", () => {
+    const options = [{ optionId: "one" as never, agencyId: null, total: money(43) }, { optionId: "two" as never, agencyId: null, total: money(50) }];
+    const said = message("total", 40, choosing, { content: { ...choosing, missing: [] }, options });
+    const changed = { draft: { ...draft, total: money(43) }, messages: [said] };
+    expect(stepOf({ ...changed, savedRow: { optionId: "two", agencyId: null } })).toMatchObject({ kind: "write", purpose: "total" });
+    expect(stepOf({ ...changed, savedRow: { optionId: "one", agencyId: null } })).toEqual({ kind: "rest" });
   });
 });

@@ -65,4 +65,36 @@ describe("the texts of an order taking", () => {
     const captured = contentFor({ ...content, missing: ["document"], destination: { method: "agency", name: "Shalom Cayma", address: "Av. Cayma 412" } }, "still_missing", true);
     expect(takingText(captured, "still_missing")).toBe("Tu agencia: Shalom Cayma, Av. Cayma 412. Para terminar tu pedido falta: el DNI de quien recoge.");
   });
+
+  const agencyDestination = { method: "agency" as const, name: "Shalom Cayma", address: "Av. Cayma 412" };
+
+  test("the total names the only agency", () => {
+    expect(takingText({ ...content, delivery: delivery({ method: "agency" }), destination: agencyDestination }, "total"))
+      .toContain("Tu agencia: Shalom Cayma, Av. Cayma 412.");
+  });
+
+  test.each([
+    ["es", "El envío cuesta S/ 8.00 y lo pagas al recibir. Embalaje: S/ 5.00, lo pagas al recibir."],
+    ["pt", "A entrega custa S/ 8.00 e você paga ao receber. Embalaje: S/ 5.00, você paga ao receber."],
+  ] as const)("without a total, what is paid at the agency is said and no other amount (%s)", (language, said) => {
+    const paidThere = delivery({ method: "agency", paidAtDestination: true, extraFee: fee(true) });
+    const text = takingText(contentFor({ ...content, language, missing: ["document"], delivery: paidThere, destination: agencyDestination }, "still_missing", true),
+      "still_missing").replace(/\s/g, " ");
+    expect(text).toContain(said);
+    expect(text).not.toContain("43.00");
+  });
+
+  test("a row without a total says what is paid on collecting", () => {
+    const list = { widened: null, offers: [{ optionId: "option" as DeliveryOptionId, agencyId: "agency" as DeliveryAgencyId, name: "Shalom Cayma", courier: "Shalom",
+      address: "Av. Cayma 412", total: null, atDestination: { amount: money(8), unpricedDelivery: false } }] };
+    const message = takingMessage("reply", { ...content, total: null, list }, "");
+    expect(message.kind === "list" && message.rows[0].description!.replace(/\s/g, " ")).toBe("Av. Cayma 412 · + S/ 8.00 al recoger");
+  });
+
+  test("a list is not asked again in words", () => {
+    const list = { widened: null, offers: [{ optionId: "option" as DeliveryOptionId, agencyId: "agency" as DeliveryAgencyId, name: "Shalom Cayma", courier: "Shalom",
+      address: null, total: money(43), atDestination: { amount: null, unpricedDelivery: false } }] };
+    expect(takingText({ ...content, total: null, list, missing: ["agency"] }, "total")).not.toContain("tu agencia.");
+    expect(takingText({ ...content, total: null, list, missing: ["agency", "name"] }, "total")).toContain("Además, envíame: tu nombre y apellido.");
+  });
 });

@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { err } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { chatRepliesWith } from "@core/src/composition/event-handlers";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
-import { orders } from "@core/src/features/orders/composition";
+import { takeDueTakings } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
+import { deleteCouriers, insertAgency, insertCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { orders, takenOrders } from "@core/src/features/orders/composition";
 import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { createTestCompany, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { simulatedReplySender } from "@core/tests/support/simulated-reply-sender";
+import { simulatedReplySender, type ScriptedAnswer } from "@core/tests/support/simulated-reply-sender";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -23,15 +25,28 @@ const day = 24 * 60 * minute;
 const district = "040103";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const companies: CompanyId[] = [];
+const couriers: Readonly<{ companyId: CompanyId; courierId: string }>[] = [];
 
 afterEach(async () => {
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => await prisma.orderTaking.updateMany({ data: { dueAt: null } }));
 });
 
+afterAll(async () => {
+  for (const { companyId } of couriers) await withTenantIsolation(companyId, async () => {
+    await prisma.deliveryOptionAgency.deleteMany();
+    // Its quoted rates keep the option, which only lets go of the courier.
+    await prisma.deliveryOption.updateMany({ data: { courierId: null } });
+    await prisma.companyCourier.deleteMany();
+  });
+  await deleteCouriers(couriers.map(({ courierId }) => courierId));
+});
+
+type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies"; script?: readonly ScriptedAnswer[] }>;
+
 const given: TakenData = { ...emptyTakenData, buyerName: "Ana Torres" as never, address: "Av. Cayma 412", place: { district: "Cayma", province: null } };
 
 /** A store that delivers to Cayma for S/ 8.00, a polo of S/ 35.00 and a chat handed over to take its order. */
-async function fixture() {
+async function fixture({ delivery = "one_home", script = [] }: Store = {}) {
   const companyId = randomUUID() as CompanyId;
   const userId = randomUUID() as UserId;
   const contactId = randomUUID();
@@ -46,22 +61,31 @@ async function fixture() {
     await createTestCompany({ data: { id: companyId, name: "Taking", country: "PE", catalogSubdomain: `taking-${companyId.slice(0, 8)}` } });
     await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     const seeded = await seedProduct({ name: "Polo", variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 35, stock: 20n }] });
-    expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, seller)).success).toBe(true);
-    const zones = await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Arequipa", enabled: true, districtCodes: [district], options: [
-      { kind: "new", method: "home", name: "Delivery", enabled: true, price: pen(8), deliveryPayment: "prepaid", extraFee: null }] }] }, seller);
+    const byAgency = delivery === "agencies";
+    expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: !byAgency }, agency: { enabled: byAgency }, store: { enabled: false, pickupPoint: null } }, seller)).success).toBe(true);
+    const home = (name: string, price: number) => ({ kind: "new" as const, method: "home" as const, name, enabled: true, price: pen(price), deliveryPayment: "prepaid" as const, extraFee: null });
+    let options: readonly unknown[] = delivery === "two_homes" ? [home("Delivery", 8), home("Express", 15)] : [home("Delivery", 8)];
+    if (byAgency) {
+      const courierId = await insertCourier(`Courier ${companyId.slice(0, 8)}`);
+      couriers.push({ companyId, courierId });
+      const agencyIds = [await insertAgency({ courierId, name: "Shalom Plaza", districtCode: district }), await insertAgency({ courierId, name: "Shalom Puente", districtCode: district })];
+      options = [{ kind: "new", method: "agency", name: "Agencia", enabled: true, price: pen(8), deliveryPayment: "prepaid", extraFee: null, agencyIds }];
+    }
+    const zones = await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Arequipa", enabled: true, districtCodes: [district],
+      options: options as never }] }, seller);
     expect(zones.success).toBe(true);
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: `${contactId}@lid`, whatsappLid: `${contactId}-2@lid` } });
     await prisma.chat.create({ data: { id: chatId, contactId } });
     await prisma.automaticReplySettings.create({ data: { mode: "takes_order", keyword: "yoyos", switchedOnAt: new Date(start - day) } });
     return seeded;
   });
-  const { sender, sent } = simulatedReplySender();
+  const { sender, sent } = simulatedReplySender(script);
   const replies = chatRepliesWith({ sender, writeReply: async () => err({ code: "WRITER_UNAVAILABLE", message: "No AI in tests" }), clock: () => new Date(now) });
 
-  const message = (direction: "incoming" | "outgoing", at: Date) => run(async () => {
+  const message = (direction: "incoming" | "outgoing", at: Date, text = "hola") => run(async () => {
     const id = randomUUID();
     await prisma.chatMessage.create({ data: { id, chatId, externalId: `ext-${id}`, whatsappMessageId: `wa-${id}`, direction, source: direction === "incoming" ? "contact" : "seller",
-      type: "text", text: "hola", uploadedByUserId: userId, sentAt: at, receivedAt: at } });
+      type: "text", text, uploadedByUserId: userId, sentAt: at, receivedAt: at } });
     return id;
   });
   await message("incoming", new Date(start - 10 * minute));
@@ -88,7 +112,16 @@ async function fixture() {
   }));
 
   return {
-    sent, order, taking, pending,
+    sent, order, taking, pending, run, seller, chatId,
+    clock: () => new Date(now),
+    says: (direction: "incoming" | "outgoing", text: string) => message(direction, new Date(now), text),
+    giveUp: async () => expect((await replies.giveUp({ companyId, chatId }, "RETRIES_EXHAUSTED")).success).toBe(true),
+    quotations: () => run(() => prisma.quotation.count()),
+    change: (data: Partial<TakenData>) => run(async () => {
+      const current = await prisma.orderTaking.findFirstOrThrow();
+      await prisma.orderTaking.updateMany({ data: { data: { ...(current.data as object), ...data } as object, dueAt: new Date(now) } });
+    }),
+    stop: () => run(() => prisma.automaticReplySettings.updateMany({ data: { switchedOnAt: new Date(now) } })),
     advance: async () => {
       const advanced = await replies.advanceTaking({ companyId, chatId }, { signal: new AbortController().signal, attempt: 1, lastAttempt: false });
       expect(advanced.success).toBe(true);
@@ -120,11 +153,15 @@ test("a new handover after the option returns continues with the messages used",
   const orderId = await f.order();
   await f.taking({ orderId });
   await f.advance();
+  f.after(10 * minute);
+  await f.stop();
+  await f.advance();
   f.after(30 * minute);
   await f.handOverAgain();
   await f.advance();
 
   expect(f.sent).toHaveLength(1);
+  expect(await f.messages()).toHaveLength(1);
 });
 
 test("a returned taking whose product the seller completes saves its data and writes nothing", async () => {
@@ -158,3 +195,105 @@ test("a taking without an order whose products expire is finished without data a
   expect(await f.messages()).toEqual([]);
 });
 
+
+test("what the buyer gives while the order is being saved stays", async () => {
+  const f = await fixture();
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  const save = takenOrders.saveTakenDetails;
+  const spy = vi.spyOn(takenOrders, "saveTakenDetails").mockImplementationOnce(async (input, access) => {
+    const saved = await save(input, access);
+    await f.change({ address: "Jr. Nuevo 1" });
+    return saved;
+  });
+  await f.advance();
+  spy.mockRestore();
+
+  expect((await f.takings())[0]!.data).toMatchObject({ address: "Jr. Nuevo 1", buyerName: null, place: null });
+});
+
+test("one quote serves the run that saves and writes, and none is asked while it rests", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order() });
+  await f.advance();
+  expect(await f.quotations()).toBe(1);
+
+  f.after(minute);
+  await f.advance();
+  expect(await f.quotations()).toBe(1);
+});
+
+test("a touched row with a changed price saves no delivery, says the new total and then saves", async () => {
+  const f = await fixture({ delivery: "two_homes" });
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  await f.advance();
+  const [list] = await f.messages();
+  const [first] = list!.options as Readonly<{ optionId: string }>[];
+
+  await f.run(() => prisma.deliveryOption.updateMany({ where: { id: first!.optionId }, data: { priceAmount: 10 } }));
+  f.after(minute);
+  await f.change({ chosen: { optionId: first!.optionId as never, agencyId: null } });
+  await f.advance();
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: null });
+  expect(f.sent.at(-1)!.text).toContain("45.00");
+
+  await f.advance();
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: { method: "home" } });
+  expect(f.sent).toHaveLength(2);
+});
+
+test("the agency list goes from the message to the saved agency", async () => {
+  const f = await fixture({ delivery: "agencies" });
+  const orderId = await f.order();
+  await f.taking({ orderId, data: { ...given, address: null, document: "45678901" } });
+  await f.advance();
+  expect(f.sent[0]!.message).toMatchObject({ kind: "list", rows: [{ title: "Shalom Plaza" }, { title: "Shalom Puente" }] });
+
+  const [list] = await f.messages();
+  const [, second] = list!.options as Readonly<{ optionId: string; agencyId: string }>[];
+  f.after(minute);
+  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never } });
+  await f.advance();
+
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: { method: "agency", agency: { id: second!.agencyId } } });
+  expect(f.sent).toHaveLength(1);
+});
+
+test("the copy of a message in doubt stops nothing, and a message of the seller does", async () => {
+  const f = await fixture({ script: [{ kind: "in_doubt" }] });
+  await f.taking({ orderId: await f.order(), data: { ...given, address: null } });
+  await f.advance();
+  await f.says("outgoing", f.sent[0]!.text);
+  f.after(3 * minute);
+  await f.change({ address: "Av. Cayma 412" });
+  await f.advance();
+  expect(f.sent).toHaveLength(2);
+
+  const other = await fixture();
+  await other.taking({ orderId: await other.order() });
+  other.after(minute);
+  await other.says("outgoing", "gracias, ya te atiendo");
+  await other.advance();
+  expect(other.sent).toEqual([]);
+});
+
+test("a due taking without an order moves ahead and, given up, waits a product's life", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: null });
+  const later = new Date(f.clock().getTime() + minute);
+  const taken = await f.run(() => takeDueTakings(f.clock(), later, 50));
+  expect(taken).toEqual({ success: true, data: [f.chatId] });
+  expect((await f.takings())[0]!.dueAt).toEqual(later);
+
+  await f.giveUp();
+  expect((await f.takings())[0]!.dueAt!.getTime()).toBeGreaterThan(f.clock().getTime() + day);
+});
+
+test("the first message uses the language the handover read", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order(), data: { ...given, language: "pt" } });
+  await f.advance();
+
+  expect(f.sent[0]!.text).toContain("Total a pagar agora");
+});

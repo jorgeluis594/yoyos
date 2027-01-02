@@ -4,7 +4,16 @@ import type { BuyerReplyId } from "@core/src/features/automatic-replies/applicat
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
 import type { TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
-import { takingHead, takingTail, takingText } from "@core/src/features/automatic-replies/presentation/taking-texts";
+import type { OutgoingMessage } from "@core/src/features/messaging-connection/domain/outgoing-message";
+
+/** The texts code writes for a taking, given by the composition root. */
+export type TakingTexts = Readonly<{
+  /** What opens a message, the only part an AI may word; then data, amounts and payment. */
+  head: (content: TakingContent, purpose: TakingPurpose) => string;
+  tail: (content: TakingContent, purpose: TakingPurpose) => string;
+  text: (content: TakingContent, purpose: TakingPurpose) => string;
+  message: (replyId: string, content: TakingContent, text: string) => OutgoingMessage;
+}>;
 
 export type ComposeTakingTextInput = Readonly<{
   companyId: CompanyId;
@@ -27,10 +36,10 @@ const privateNames = ({ list, paymentMethods }: TakingContent): readonly string[
   [...(list?.offers.map((offer) => offer.name) ?? []), ...paymentMethods.map((method) => method.holder)];
 
 /** The text of a taking message: the AI may word the order and its questions; data, amounts and payment are appended as code writes them. */
-export async function composeTakingText(input: ComposeTakingTextInput, deps: Omit<ComposeReplyTextDependencies, "fallbackText">, signal: AbortSignal): Promise<ReplyText> {
+export async function composeTakingText(input: ComposeTakingTextInput, deps: Omit<ComposeReplyTextDependencies, "fallbackText"> & Readonly<{ texts: TakingTexts }>, signal: AbortSignal): Promise<ReplyText> {
   const { content, purpose } = input;
-  const head = takingHead(content, purpose);
-  if (!head) return { text: takingText(content, purpose), writtenBy: "fixed" };
+  const head = deps.texts.head(content, purpose);
+  if (!head) return { text: deps.texts.text(content, purpose), writtenBy: "fixed" };
   const written = await composeReplyText({ companyId: input.companyId, replyId: input.replyId, content: headContent(content, purpose), recentChat: input.recentChat,
     buyerText: input.buyerText }, {
     ...deps,
@@ -40,5 +49,5 @@ export async function composeTakingText(input: ComposeTakingTextInput, deps: Omi
     },
     fallbackText: () => head,
   }, signal);
-  return { ...written, text: [written.text, takingTail(content, purpose)].filter(Boolean).join(" ") };
+  return { ...written, text: [written.text, deps.texts.tail(content, purpose)].filter(Boolean).join(" ") };
 }

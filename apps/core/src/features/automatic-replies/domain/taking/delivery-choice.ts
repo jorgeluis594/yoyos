@@ -6,7 +6,7 @@ import { foldedPlaceName } from "@shared/place-name";
 import type { TakenData, TakenMethod } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { TakingDelivery, TakingDestination, TakingList, TakingOffer } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { DistrictResolution } from "@core/src/features/automatic-replies/domain/taking/delivery";
-import type { ChatQuote } from "@core/src/features/delivery-settings/application/quote-for-chat";
+import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 import type { DeliveryRateId } from "@core/src/features/delivery-settings/domain/quotation";
 import type { PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
@@ -58,7 +58,8 @@ export function districtOf({ district, order }: Pick<DeliveryFacts, "district" |
 }
 
 export function methodOf({ data, order, methods }: Pick<DeliveryFacts, "data" | "order" | "methods">): TakenMethod | null {
-  if (data.method) return data.method;
+  // A way of receiving the store does not offer counts as not given.
+  if (data.method && methods.includes(data.method)) return data.method;
   if (data.chosen) return data.chosen.agencyId ? "agency" : "home";
   return order?.delivery?.method ?? (methods.length === 1 ? methods[0]! : null);
 }
@@ -110,11 +111,19 @@ function recipientOf({ data, order }: DeliveryFacts): Recipients {
   const other = data.recipient;
   const name = other ? other.name : saved?.name ?? buyer.name;
   const phone = other ? other.phone : saved?.phone ?? buyer.phone;
-  const document = data.document ?? (saved?.identity.kind === "document" ? saved.identity.document : null);
+  // The document saved is of the saved recipient: another person gives their own.
+  const samePerson = !other || (other.name !== null && saved !== null && foldedPlaceName(other.name) === foldedPlaceName(saved.name));
+  const document = data.document ?? (samePerson && saved?.identity.kind === "document" ? saved.identity.document : null);
   return {
     recipient: name && phone ? { name, phone, identity: { kind: "absent" } } : null, document,
     missing: other ? [...(other.name ? [] : ["recipient_name" as const]), ...(other.phone ? [] : ["recipient_phone" as const])] : [],
   };
+}
+
+/** The saved address of the order, only while the delivery goes to its district. */
+function savedHome(order: OrderAggregate | null, districtCode: DistrictCode | null) {
+  const delivery = order?.delivery?.method === "home" ? order.delivery : null;
+  return delivery && delivery.destination.districtCode === districtCode ? delivery.destination : null;
 }
 
 const none: DeliveryChoice = { missing: [], method: null, districtNotCovered: false, single: null, list: null, save: null };
@@ -123,20 +132,21 @@ const none: DeliveryChoice = { missing: [], method: null, districtNotCovered: fa
 function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: DistrictCode, who: Recipients): Partial<DeliveryChoice> {
   const { data, order } = facts;
   const saved = order?.delivery?.method === "home" ? order.delivery : null;
-  const address = data.address ?? saved?.destination.address ?? null;
+  const destination = savedHome(order, districtCode);
+  const address = data.address ?? destination?.address ?? null;
   const optionId = data.chosen?.optionId ?? saved?.pricing.optionId;
   const rate = quote.home.find((candidate) => candidate.optionId === optionId) ?? (quote.home.length === 1 ? quote.home[0] : undefined);
   if (!rate) {
     const offers = quote.home.map((offered): TakingOffer => ({ optionId: offered.optionId as DeliveryOptionId, agencyId: null, name: offered.name, courier: null, address: null,
       total: offered.orderTotal, atDestination: atDestinationOf(deliveryOf("home", offered)) }));
-    return { list: offers.length > 0 ? { offers, widened: null } : null, districtNotCovered: offers.length === 0 };
+    return offers.length > 0 ? { list: { offers, widened: null }, missing: ["delivery_option"] } : { districtNotCovered: true };
   }
   if (!address) return {};
   const district = titleCase(quote.locations.deliveryDistrict(districtCode)!.district);
   return {
     single: { delivery: deliveryOf("home", rate), total: rate.orderTotal, destination: { method: "home", address, district } },
     save: who.recipient && { selection: { method: "home", recipient: who.recipient, rateId: rate.id as DeliveryRateId,
-      destination: { districtCode, address, instructions: saved?.destination.instructions ?? null } }, expectedPrice: rate.price },
+      destination: { districtCode, address, instructions: destination?.instructions ?? null } }, expectedPrice: rate.price },
   };
 }
 
@@ -202,14 +212,17 @@ export function deliveryChoice(facts: DeliveryFacts): DeliveryChoice {
         : quote && districtCode && method === "agency" ? agencyChoice(facts, quote, districtCode, who) : {};
   const savedAgency = order?.delivery?.method === "agency" ? order.delivery.agency.id : null;
   const methodMissing: TakingDatum[] = method ? [] : ["method"];
-  const addressMissing: TakingDatum[] = method === "home" && !savedWhole && !data.address && order?.delivery?.method !== "home" ? ["address"] : [];
+  const addressMissing: TakingDatum[] = method === "home" && !savedWhole && !data.address && !savedHome(order, districtCode) ? ["address"] : [];
+  // Without a quote the options are unknown: one is asked until the quote says there is a single one.
+  const optionMissing: TakingDatum[] = method === "home" && !quote && !savedWhole && !data.chosen && order !== null && districtCode !== null
+    && order.delivery?.method !== "home" ? ["delivery_option"] : [];
   // Without a quote the agency and the document are asked from what is known.
   const agencyMissing: TakingDatum[] = method === "agency" && !quote && !savedWhole
     ? [...(data.agencyWords || data.chosen || savedAgency ? [] : ["agency" as const]), ...(who.document ? [] : ["document" as const])] : [];
   return {
     ...base, ...found,
     districtNotCovered: district?.kind === "not_covered" || Boolean(found.districtNotCovered),
-    missing: [...buyerMissing, ...methodMissing, ...districtMissing, ...addressMissing, ...agencyMissing, ...(found.missing ?? []), ...who.missing],
+    missing: [...buyerMissing, ...methodMissing, ...districtMissing, ...addressMissing, ...optionMissing, ...agencyMissing, ...(found.missing ?? []), ...who.missing],
     save: isNew ? found.save ?? null : null,
   };
 }
