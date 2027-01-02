@@ -68,17 +68,18 @@ function searchedAgencies(offered: readonly OfferedDelivery[], told: ReturnType<
 }
 
 /**
- * The delivery a buyer who paid, or whose chat the seller took back, means in the current district and way of delivery. "none" saves nothing: it is
- * not clear, or what they mean is no longer offered, and nothing takes its place.
+ * The delivery a buyer who paid, or whose chat the seller took back, means in the current district and way of delivery. "none" saves nothing: what
+ * they chose is not clear, or no longer offered, and nothing takes its place. "not_chosen" saves nothing either, because they chose none yet.
  *
  * 1. Words that fit exactly one agency: that one.
  * 2. Words that fit several: the touched one if it is among them, else none.
- * 3. Words that fit none, or no words: the touched one, else the one the order holds, else the only one a message told.
+ * 3. Words that fit none: the touched one, else it is not clear. No words: the touched one, else the one the order holds, else the only one a
+ *    message told.
  * 4. The row that comes out counts only while it is offered.
  * 5. The only one offered is taken without being asked only when nothing was told and the order holds none.
  */
 export function meantDelivery(data: TakenData, order: OrderAggregate | null, messages: readonly TakingMessage[], offered: readonly OfferedDelivery[],
-  method: "home" | "agency", districtCode: DistrictCode, place: Place): DeliveryRow | "none" {
+  method: "home" | "agency", districtCode: DistrictCode, place: Place): DeliveryRow | "none" | "not_chosen" {
   const ofMethod = <Row extends DeliveryRow>(row: Row | null | undefined) => row && (row.agencyId !== null) === (method === "agency") ? row : null;
   const told = toldRows(messages.filter(counts), districtCode).filter((row) => ofMethod(row));
   const touched = ofMethod(touchedRow(data, messages, districtCode));
@@ -92,7 +93,9 @@ export function meantDelivery(data: TakenData, order: OrderAggregate | null, mes
   else if (named.length === 1) {
     const isNamed = (candidate: DeliveryRow | null) => candidate?.agencyId === named[0];
     row = [touched, held].find(isNamed) ?? told.findLast(isNamed) ?? offered.find(isNamed);
-  } else row = touched ?? held ?? told.findLast(({ single }) => single) ?? (told.length === 0 && offered.length === 1 ? offered[0] : null);
-  if (!row || !offered.some(({ agencyId, optionIds }) => agencyId === row.agencyId && optionIds.includes(row.optionId))) return "none";
+  } else if (words) row = touched;
+  else row = touched ?? held ?? told.findLast(({ single }) => single) ?? (told.length === 0 && offered.length === 1 ? offered[0] : null);
+  if (!row) return words ? "none" : "not_chosen";
+  if (!offered.some(({ agencyId, optionIds }) => agencyId === row.agencyId && optionIds.includes(row.optionId))) return "none";
   return { optionId: row.optionId, agencyId: row.agencyId };
 }

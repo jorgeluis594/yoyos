@@ -4,7 +4,7 @@ import { locationsFor } from "@shared/countries/locations";
 import type { CompanyId } from "@shared/identity";
 import { takeFacts, type TakeFactsDependencies } from "@core/src/features/automatic-replies/application/taking/take-facts";
 import type { OrderTaking } from "@core/src/features/automatic-replies/domain/taking/order-taking";
-import type { TakingMessage } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
+import { planTaking, type TakingMessage } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import { emptyTakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { ReplyOrdersState, ReplyPendingState } from "@core/src/features/orders/domain/reply-state";
@@ -84,10 +84,10 @@ const homeByOne = { method: "home", recipient: { name: "Ana", phone: "+519876543
   destination: { districtCode: "040103", district: "CAYMA", address: "Av. Cayma 412", instructions: null } };
 
 const everywhere = { departmentCodes: locationsFor("PE")!.departments.map(({ code }) => code), provinceCodes: [], districtCodes: [] };
-type Saved = Readonly<{ paid?: boolean; delivery?: unknown; data: object; said?: readonly unknown[]; quote: object; payments?: readonly unknown[]; returned?: boolean }>;
+type Saved = Readonly<{ paid?: boolean; buyerAt?: Date; delivery?: unknown; data: object; said?: readonly unknown[]; quote: object; payments?: readonly unknown[]; returned?: boolean }>;
 
-/** What is saved of a taking of an order, from what the buyer gave, what the messages said and what the store offers now. */
-function savedOf({ delivery = null, data, said = [], quote, payments = [], returned = false, paid = false }: Saved) {
+/** The facts of a taking of an order, from what the buyer gave, what the messages said and what the store offers now. */
+function factsOf({ delivery = null, data, said = [], quote, payments = [], returned = false, paid = false, buyerAt = now }: Saved) {
   const deps = {
     capabilities: {
       readTakenOrder: async () => ok({ order: { delivery, deliveryCost: money(8), deliveryCharge: money(8), discounts: null, itemsTotal: money(35), total: money(43), items: [], payments,
@@ -98,7 +98,7 @@ function savedOf({ delivery = null, data, said = [], quote, payments = [], retur
     },
     readReplyState: async () => ok({ outcomes: new Map(), order: null, pendings: [], unrecognized: 0, link: null, countryLanguage: "es", variants: new Map(), products: new Map() }),
     findLastTurn: async () => ok(null),
-    findLastBuyerMessage: async () => ok({ at: now, sentAt: now }),
+    findLastBuyerMessage: async () => ok({ at: buyerAt, sentAt: buyerAt }),
     findLastBuyerLanguage: async () => ok(null),
     findTakingMessages: async () => ok(said),
     clock: () => now,
@@ -106,9 +106,12 @@ function savedOf({ delivery = null, data, said = [], quote, payments = [], retur
   const given = { ...taking, returnedAt: returned ? now : null, data: { ...emptyTakenData, ...data } } as unknown as OrderTaking;
   return takeFacts("company" as CompanyId, given, false, deps, new Map()).then((read) => {
     if (!read.success) throw new Error(read.error.message);
-    return { delivery: read.data.save?.delivery ?? null, gone: read.data.state.notSaved?.datum ?? null };
+    return read.data;
   });
 }
+
+/** What is saved of it, and the delivery datum that cannot be. */
+const savedOf = (given: Saved) => factsOf(given).then(({ save, state }) => ({ delivery: save?.delivery ?? null, gone: state.notSaved?.datum ?? null }));
 
 const addresses: Readonly<Record<string, string>> = { "Shalom Plaza": "Av. Ejército 100", "Shalom Sur": "Av. Puente Norte 120" };
 const addressOf = (agency: string) => addresses[agency] ?? "Calle Lima 1";
@@ -304,6 +307,102 @@ describe("the delivery a paid buyer means", () => {
   test("before a capture an old touch still chooses its option in a district that offers it too", async () => {
     expect(await savedOf({ data: oldHome, said: homeElsewhere, quote: homeQuote("one", "two") }))
       .toMatchObject({ delivery: { selection: { rateId: "rate-two-now" } } });
+  });
+});
+
+describe("a paid buyer who names a delivery the store does not offer", () => {
+  const data = { ...inCayma, agencyWords: "Olva Centro" };
+  const quote = agencyQuote({ "Shalom Plaza": ["first"], "Shalom Puente": ["first"] });
+
+  test("does not keep the one the order holds in silence", async () => {
+    expect(await savedOf({ delivery: byAgency("Shalom Plaza", "first"), data, quote, payments: [reported] })).toEqual({ gone: "agency", delivery: null });
+  });
+
+  test("does not take the only one Yoyos had told", async () => {
+    const said = [message("total", { quoted: [row("Shalom Plaza", "first", 10)], destination: { method: "agency", name: "Shalom Plaza", address: "Av. Ejército 100" } })];
+    expect(await savedOf({ data, said, quote, payments: [reported] })).toEqual({ gone: "agency", delivery: null });
+  });
+});
+
+describe("a choice of a paid buyer", () => {
+  const list = agencyList("list", row("Shalom Plaza", "first", 10), row("Shalom Puente", "first", 10));
+  const single = message("total", { quoted: [row("Shalom Plaza", "first", 10)] });
+  const left = agencyQuote({ "Shalom Puente": ["first"] });
+  const choiceOf = (given: Omit<Saved, "quote" | "payments">) => factsOf({ quote: left, payments: [reported], ...given }).then(({ state }) => state.notSaved?.choice);
+
+  test("is only what they touched or wrote, were told alone, or the order holds", async () => {
+    expect(await choiceOf({ data: inCayma, said: [list] })).toBeNull();
+    expect(await choiceOf({ data: { ...inCayma, chosen: { optionId: "first", agencyId: "Shalom Plaza", replyId: "list" } }, said: [list] })).toEqual(expect.any(String));
+    expect(await choiceOf({ data: { ...inCayma, agencyWords: "Olva" }, said: [list] })).toEqual(expect.any(String));
+    expect(await choiceOf({ data: inCayma, said: [single] })).toEqual(expect.any(String));
+    expect(await choiceOf({ data: inCayma, delivery: byAgency("Shalom Plaza", "first") })).toEqual(expect.any(String));
+  });
+});
+
+/**
+ * Every way a paid buyer can stand, with and without the DNI and with and without a message left: what is saved, what the seller is told and
+ * whether the buyer is asked.
+ */
+describe("the notices of a paid buyer", () => {
+  const minutes = (count: number) => new Date(now.getTime() - count * 60_000);
+  const sentAt = (sent: TakingMessage, count: number) => ({ ...sent, sendStartedAt: minutes(count), settledAt: minutes(count) });
+  const spent = (first: TakingMessage) => [sentAt(first, 30), sentAt(message("data", {}), 20), sentAt({ ...message("more", {}), purpose: "still_missing" }, 15)];
+  const outcome = async (data: object, first: TakingMessage, quote: object, asked: boolean, returned = false) => {
+    const facts = await factsOf({ data, returned, said: asked ? [sentAt(first, 10)] : spent(first), quote, payments: [reported], buyerAt: minutes(5) });
+    const { step, notices } = planTaking(facts.state);
+    return { saved: facts.save?.delivery !== undefined && facts.save.delivery !== null, asked: step.kind === "write",
+      told: notices.map((notice) => notice.kind === "data_missing" ? [...notice.data.missing] : notice.kind) };
+  };
+
+  const plaza = "Shalom Plaza", puente = "Shalom Puente";
+  const both = agencyQuote({ [plaza]: ["first"], [puente]: ["first"] });
+  const onlyPuente = agencyQuote({ [puente]: ["first"] });
+  const agencies = agencyList("list", row(plaza, "first", 10), row(puente, "first", 10));
+  const touch = { chosen: { optionId: "first", agencyId: plaza, replyId: "list" } };
+  type Row = Readonly<{ name: string; given: object; quote: object; chosen: "saved" | "not_chosen" | "lost" }>;
+  const agencyRows: readonly Row[] = [
+    { name: "never chose", given: {}, quote: both, chosen: "not_chosen" },
+    { name: "touched and offered", given: touch, quote: both, chosen: "saved" },
+    { name: "touched and gone", given: touch, quote: onlyPuente, chosen: "lost" },
+    { name: "words fit one", given: { agencyWords: "puente" }, quote: both, chosen: "saved" },
+    { name: "words fit several", given: { agencyWords: "Shalom" }, quote: both, chosen: "lost" },
+    { name: "words fit none", given: { agencyWords: "Olva" }, quote: both, chosen: "lost" },
+  ];
+  const expected = (chosen: Row["chosen"], datum: string, dni: boolean, asked: boolean) => {
+    const document = dni ? [] : ["document"];
+    if (chosen === "saved") return { saved: dni, asked: !dni && asked, told: dni || asked ? [] : [document] };
+    if (chosen === "not_chosen") return { saved: false, asked, told: asked ? [] : [[datum, ...document]] };
+    return { saved: false, asked, told: [[datum], ...(!asked && !dni ? [document] : [])] };
+  };
+
+  describe.each([true, false])("of an agency, DNI given: %s", (dni) => {
+    describe.each([true, false])("a message left: %s", (asked) => {
+      test.each(agencyRows)("$name", async ({ given, quote, chosen }) => {
+        const data = { ...inCayma, document: dni ? "45678912" : null, ...given };
+        expect(await outcome(data, agencies, quote, asked)).toEqual(expected(chosen, "agency", dni, asked));
+      });
+    });
+  });
+
+  test.each(agencyRows)("of an agency in a chat taken back, DNI given: $name", async ({ given, quote, chosen }) => {
+    expect(await outcome({ ...inCayma, ...given }, agencies, quote, true, true)).toEqual(expected(chosen, "agency", true, false));
+  });
+
+  const options = (...ids: string[]) => message("list", { missing: ["delivery_option"], list: { widened: null, offers: ids.map((optionId) =>
+    ({ optionId, agencyId: null, name: optionId, courier: null, address: null, total: money(46), atDestination: { amount: null, unpricedDelivery: false } })) } });
+  const optionTouch = (optionId: string) => ({ chosen: { optionId, agencyId: null, replyId: "list" } });
+
+  describe.each([true, false])("of a home option, a message left: %s", (asked) => {
+    test.each([
+      { name: "never chose", given: {}, chosen: "not_chosen" as const },
+      { name: "touched and offered", given: optionTouch("two"), chosen: "saved" as const },
+      { name: "touched and gone", given: optionTouch("three"), chosen: "lost" as const },
+    ])("$name", async ({ given, chosen }) => {
+      const data = { method: "home", place: inCayma.place, address: "Av. Cayma 412", ...given };
+      expect(await outcome(data, options("one", "two", "three"), homeQuote("one", "two"), asked)).toEqual(expected(chosen, "delivery_option", true, asked));
+      // A chat taken back is never asked.
+      expect(await outcome(data, options("one", "two", "three"), homeQuote("one", "two"), asked, true)).toEqual(expected(chosen, "delivery_option", true, false));
+    });
   });
 });
 

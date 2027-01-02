@@ -45,10 +45,10 @@ export type TakingState = Readonly<{
   /** The buyer touched a row whose price changed since its list was sent. */
   chosenChanged: boolean;
   /**
-   * After a capture or in a returned taking, the delivery of the buyer cannot be saved, because it is gone or not clear: what the seller is told is
-   * missing, and which choice of the buyer it was.
+   * After a capture or in a returned taking, no delivery of the buyer can be saved: what of it is missing, where, and which choice of theirs was gone
+   * or not clear; null when they chose none.
    */
-  notSaved?: Readonly<{ datum: "agency" | "delivery_option"; choice: string }> | null;
+  notSaved?: Readonly<{ datum: "agency" | "delivery_option"; districtCode: string; choice: string | null }> | null;
   /** Everything a message could say now; each purpose says its part of it. */
   draft: TakingContent;
   missingProducts: readonly Readonly<{ productId: ProductId; options: readonly string[] }>[];
@@ -100,9 +100,14 @@ function totalChanged(state: TakingState, said: TakingMessage): boolean {
   return differs(said.content.total, total) || differs(said.content.subtotal, state.draft.subtotal);
 }
 
-/** What the seller is told when the buyer is not going to be asked for it. */
-const missingNotice = ({ takingId, draft }: TakingState, products: TakingState["missingProducts"]): PlannedNotice =>
-  ({ kind: "data_missing", data: { missing: draft.missing as readonly TakingDatum[], products }, dedupeKey: `data_missing:${takingId}` });
+const hasOptions = (product: TakingState["missingProducts"][number]) => product.options.length > 0;
+
+/** What the seller is told when the buyer is not going to be asked for it, without what they were already told; null when that was all. */
+function missingNotice({ takingId, draft }: TakingState, products: TakingState["missingProducts"], told: TakingDatum | null): PlannedNotice | null {
+  const missing = draft.missing.filter((datum) => datum !== told);
+  if (told && missing.length === 0 && products.length === 0) return null;
+  return { kind: "data_missing", data: { missing, products }, dedupeKey: `data_missing:${takingId}` };
+}
 
 /** The step of a taking on its current data; running it again with the same state returns the same step. */
 export function planTaking(state: TakingState): PlannedTaking {
@@ -116,10 +121,16 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
   const { takingId } = state;
   if (state.finished) return rest;
   if (state.order?.cancelled) return { kind: "end" };
-  // Nothing is saved and the seller hears it, also in a returned taking and before a paid one ends; a buyer who can still be asked is asked.
-  const { notSaved } = state;
-  if (notSaved) notices.push({ kind: "data_missing", data: { missing: [notSaved.datum], products: [] },
-    dedupeKey: `not_saved:${takingId}:${state.handedOverAt.getTime()}:${notSaved.choice}` });
+  // With nothing left in the district, its own notice says it all.
+  const notSaved = state.districtNotCovered ? null : state.notSaved ?? null;
+  // A choice that is gone or unclear is told at once; with none made the buyer is asked first, unless nobody will ask.
+  const told = notSaved && notSaved.choice !== null ? notSaved.datum : null;
+  const nobodyAsks = state.returned || (state.order !== null && state.order.paid !== "none");
+  if (notSaved && (told || (nobodyAsks && !state.missingNotified))) {
+    const dedupeKey = `not_saved:${takingId}:${state.handedOverAt.getTime()}:${notSaved.datum}:${notSaved.districtCode}:${notSaved.choice ?? "not_chosen"}`;
+    const data = told ? { missing: [told], products: [] } : { missing: state.draft.missing, products: state.missingProducts.filter(hasOptions) };
+    notices.push({ kind: "data_missing", data, dedupeKey });
+  }
   const uncovered = () => notices.push({ kind: "district_not_covered", data: {}, dedupeKey: `district_not_covered:${takingId}:${state.handedOverAt.getTime()}` });
   const deliveryKept = state.captured || state.returned;
   if (deliveryKept && state.districtNotCovered) uncovered();
@@ -153,7 +164,8 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
     const asksNothing = purpose !== "total" && content.missing.length === 0 && content.stillMissing.length === 0 && content.question === null;
     if (asksNothing && (state.draft.missing.length > 0 || state.missingProducts.length > 0)) {
       // Its own key, so a datum that goes missing later is still told.
-      if (!state.missingNotified && !notSaved) notices.push({ ...missingNotice(state, state.missingProducts), dedupeKey: `asks_nothing:${takingId}` });
+      const notice = missingNotice(state, state.missingProducts, told);
+      if (!state.missingNotified && notice) notices.push({ ...notice, dedupeKey: `asks_nothing:${takingId}` });
       return rest;
     }
     return { kind: "write", purpose, content };
@@ -179,11 +191,12 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
       if (!wrote) return rest;
       return until(buyerAt + quietWaitMs) ?? write(state.computable && !said && !state.captured ? "total" : "still_missing");
     }
-    if (state.missingNotified || notSaved) return rest;
+    if (state.missingNotified) return rest;
     const requestAt = latest(sent.filter(asks)) || lastSentAt;
     const waited = until(buyerAt > requestAt ? buyerAt + quietWaitMs : requestAt + lastRequestWaitMs);
     if (waited) return waited;
-    notices.push(missingNotice(state, state.missingProducts.filter((product) => product.options.length > 0)));
+    const notice = missingNotice(state, state.missingProducts.filter(hasOptions), told);
+    if (notice) notices.push(notice);
     return rest;
   }
 

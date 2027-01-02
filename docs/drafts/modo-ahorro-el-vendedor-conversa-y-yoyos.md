@@ -204,10 +204,12 @@ In Portuguese: «Entrega: S/ 8.00.», «Entrega: grátis.», «Retirada na loja:
 - Which delivery a buyer who already paid means, and the same in a chat the seller took back:
   1. If what they wrote fits exactly one agency, that one. A full name wins over part of one.
   2. If it fits several, the one they touched if it is among them. Otherwise it is not clear.
-  3. If it fits none, or they wrote none: the one they touched in a list of their district, else the one already in the order, else the only one Yoyos had told them.
+  3. If it fits none: the one they touched in a list of their district. With no touch it is not clear, and the order keeps what it had.
+     If they wrote nothing: the one they touched, else the one already in the order, else the only one Yoyos had told them.
   4. It is saved only while the store still offers it, at the price they saw, or at the current one if they saw none.
   5. The only option or agency left is taken without asking only if they were never given a choice and the order has none. It never takes the place of another.
-- When it is not clear or no longer offered, nothing is saved and the seller is told, once for each choice of the buyer. If a message is left and the seller has not taken the chat back, Yoyos also asks the buyer again with the list, even when it has one row.
+- When what they chose is not clear or no longer offered, nothing is saved and the seller is told, once for each choice of the buyer. If a message is left and the seller has not taken the chat back, Yoyos also asks the buyer again with the list, even when it has one row.
+- A buyer who paid and has chosen nothing is asked first, and the seller is told only if they do not answer or nobody will ask. What else is missing, such as the DNI, is still told.
 - If the district stops being covered after the payment, or in a chat taken back, nothing is saved and the seller is told.
 - Paying without choosing: the payment is registered and the agency is asked once, with the list, if the extra message is left; otherwise the seller is notified. That list carries no total: only the address and what is paid at the agency, if anything. See [a capture before its time](#a-capture-before-its-time).
 

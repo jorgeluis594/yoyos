@@ -542,6 +542,27 @@ test("a paid buyer whose agency is gone is asked again while a message is left, 
   expect(await f.notices("data_missing")).toHaveLength(1);
 });
 
+test("a paid buyer who has not chosen is asked with the list, and the seller is told only if they do not answer", async () => {
+  const f = await fixture({ delivery: "agencies" });
+  const orderId = await f.order();
+  await f.taking({ orderId, data: { ...given, address: null, document: "45678901" } });
+  await f.advance();
+  f.after(minute);
+  await f.says("incoming", "ya pagué");
+  await f.run(() => prisma.orderTaking.updateMany({ data: { captureWithoutOrderAt: f.clock(), dueAt: f.clock() } }));
+  await f.advance();
+  f.after(5 * minute);
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(f.sent[1]!.message).toMatchObject({ kind: "list" });
+  expect(await f.notices("data_missing")).toEqual([]);
+
+  f.after(60 * minute);
+  await f.advance();
+  expect(await f.notices("data_missing")).toHaveLength(1);
+});
+
 test("a notice of a message not sent opens the buyer's message and is published at once", async () => {
   const f = await fixture();
   const buyers = await f.run(() => prisma.chatMessage.findFirstOrThrow({ where: { chatId: f.chatId, direction: "incoming" } }));

@@ -170,7 +170,8 @@ function meantOf(facts: DeliveryFacts, messages: readonly TakingMessage[]) {
   if (!quote || !districtCode || (method !== "home" && method !== "agency") || !bringsDelivery(data)) return undefined;
   const { district, province } = quote.locations.deliveryDistrict(districtCode)!;
   const row = meantDelivery(data, order, messages, offeredIn(quote, method), method, districtCode, { district, province });
-  return { row, datum: method === "agency" ? "agency" as const : "delivery_option" as const, districtCode };
+  return { row: row === "not_chosen" ? "none" as const : row, chosen: row !== "not_chosen",
+    datum: method === "agency" ? "agency" as const : "delivery_option" as const, districtCode };
 }
 
 /** The saving of a paid delivery at what the buyer was told for it; at the current price when they were told no amount. */
@@ -288,7 +289,8 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
         computable: order !== null && complete && (single !== null || list !== null),
         savedRow: savedRowOf(order),
         chosenChanged,
-        notSaved: meant?.row === "none" ? { datum: meant.datum, choice: choiceKey(data) } : null,
+        notSaved: meant?.row === "none"
+          ? { datum: meant.datum, districtCode: meant.districtCode, choice: meant.chosen ? choiceKey(data) : null } : null,
         draft,
         missingProducts: waiting.missingProducts,
       },
