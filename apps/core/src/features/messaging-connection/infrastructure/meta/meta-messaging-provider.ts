@@ -137,9 +137,11 @@ export function createMetaAccessOperations(config: ApiConfig): MessagingSync & M
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
       if (!answer.success) return err(withoutStatus(answer.error));
       const zone = timeZoneOf(answer.data);
-      // The country's zone is kept in its place, so the unknown one is only visible here.
-      const id = (answer.data as Readonly<{ timezone_id?: unknown }>).timezone_id;
-      if (zone.success && zone.data === null && id !== undefined) log.warn({ event: "messaging_time_zone_unknown", externalAccountId, timeZoneId: String(id) }, "messaging_time_zone_unknown");
+      // The country's zone is kept in its place, so the unknown one is only visible here. A failed answer has no body to read.
+      if (zone.success && zone.data === null) {
+        const id = (answer.data as Readonly<{ timezone_id?: unknown }>).timezone_id;
+        if (id !== undefined) log.warn({ event: "messaging_time_zone_unknown", externalAccountId, timeZoneId: String(id) }, "messaging_time_zone_unknown");
+      }
       return zone;
     },
     requestContacts: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "smb_app_state_sync"),
