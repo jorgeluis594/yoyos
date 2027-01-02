@@ -1,5 +1,4 @@
-import { findOwnMessages } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
-import { isOwnMessage, ownCopyMinutes } from "@core/src/features/automatic-replies/domain/taking/own-message";
+import { findOwnMessages, isOwnMessage, ownCopyMinutes } from "@core/src/features/automatic-replies/own-message-composition";
 import type { StoredOutgoing } from "@core/src/features/chats/domain/reply-copy";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import { ok } from "@shared/functional";

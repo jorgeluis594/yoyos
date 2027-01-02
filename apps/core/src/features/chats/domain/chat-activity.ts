@@ -19,12 +19,12 @@ export type ChatActivity = Readonly<{
 export const activityKind = (row: Readonly<{ direction: "incoming" | "outgoing"; fromHistory: boolean }>, createdAsNew: boolean): ActivityItem["kind"] =>
   row.fromHistory || !createdAsNew ? "past" : row.direction === "incoming" ? "buyer" : "store";
 
-/** The items of one transaction, in the order they were stored. Null when there is nothing to record. */
+/** The items of one transaction, counted in the order of their reception, whatever the order of the list. Null when there is nothing to record. */
 export function chatActivity(items: readonly ActivityItem[]): ChatActivity | null {
   if (!items.length) return null;
   let unread = 0;
   let readAt: Date | null = null;
-  for (const item of items) {
+  for (const item of items.toSorted((left, right) => left.receivedAt.getTime() - right.receivedAt.getTime())) {
     if (item.kind === "buyer") unread += 1;
     else if (item.kind === "store") {
       unread = 0;

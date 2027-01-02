@@ -33,7 +33,7 @@ import type { BuyerReplyId } from "@core/src/features/automatic-replies/applicat
 import { composeReplyText, type WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
 import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastructure/catalog-terms";
 import { findChatTurns, findLastBuyerLanguage, findLastTurn, findListOptions, findOpenTurnRefs, findReplyById, findReplyOfMessage, findReplyOfStatus, findSavedAnswerMark, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
-  failReply, findReplyChatId, listCompaniesWithDueTurns, markReceipt, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply as settleStoredReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
+  failReply as failStoredReply, findReplyChatId, listCompaniesWithDueTurns, markReceipt, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply as settleStoredReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrastructure/writer/create-writer";
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
 import { formatAmount } from "@core/src/shared/presentation/format-amount";
@@ -63,15 +63,27 @@ async function findSettingsInForce(companyId: CompanyId) {
 
 const findAttendsSince = (companyId: CompanyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature);
 
+/** Raises the chat of a reply in the inbox to the time its message is shown at. It never touches the read mark. */
+async function raiseChatOfReply(replyId: BuyerReplyId, at: Date) {
+  const chat = await findReplyChatId(replyId);
+  if (!chat.success) return chat;
+  return chat.data ? recordChatActivity(chat.data, { at, unread: 0, readAt: null }) : ok(null);
+}
+
 /** Settles a reply and, when it left or may have left or failed to, raises its chat in the inbox, in one transaction. */
 const settleReply: typeof settleStoredReply = (replyId, from, status, at) => withinTransaction(async () => {
   const moved = await settleStoredReply(replyId, from, status, at);
   if (!moved.success || !moved.data || status.kind === "saved" || status.kind === "cancelled") return moved;
-  const chat = await findReplyChatId(replyId);
-  if (!chat.success) return chat;
-  if (!chat.data) return moved;
-  const recorded = await recordChatActivity(chat.data, { at: status.kind === "sent" ? status.at : at, unread: 0, readAt: null });
-  return recorded.success ? moved : recorded;
+  const raised = await raiseChatOfReply(replyId, status.kind === "sent" ? status.at : at);
+  return raised.success ? moved : raised;
+});
+
+/** A message reported as never delivered moves to the time of the report, so its chat goes up too. */
+const failReply: typeof failStoredReply = (replyId, from, reason, at) => withinTransaction(async () => {
+  const moved = await failStoredReply(replyId, from, reason, at);
+  if (!moved.success || !moved.data) return moved;
+  const raised = await raiseChatOfReply(replyId, at);
+  return raised.success ? moved : raised;
 });
 
 /** Whether Yoyos can still write in the chat by itself. Needs the company context. */

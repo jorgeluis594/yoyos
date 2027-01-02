@@ -1,15 +1,14 @@
 import { err, ok } from "@shared/functional";
 import { readChatAttendance } from "@core/src/features/automatic-replies/composition";
-import { findLastBuyerMessage, markChatRead } from "@core/src/features/chats/composition";
+import { findLastBuyerMessage, findLatestReception, markChatRead } from "@core/src/features/chats/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { findLatestReception } from "@core/src/features/chats/infrastructure/chat-activity-repository";
 import { chatNumberOf, hasLinkedNumber } from "@core/src/features/contacts";
 import { listInboxChats, type ListInboxChatsInput } from "@core/src/features/inbox/application/list-inbox-chats";
 import { readInboxChat } from "@core/src/features/inbox/application/read-inbox-chat";
 import { resolveAnswerState, type ResolveAnswerStateDependencies } from "@core/src/features/inbox/application/resolve-answer-state";
 import type { MessageCursor, OrderInView, OrderMark } from "@core/src/features/inbox/domain/conversation";
 import { countUnreadChats, findConversation, findInboxChat, findInboxChats } from "@core/src/features/inbox/infrastructure/inbox-read-repository";
-import { messagingConnection } from "@core/src/features/messaging-connection/composition";
+import { freeMessagesPerMonth, messagingConnection } from "@core/src/features/messaging-connection/composition";
 import { orders } from "@core/src/features/orders/composition";
 import { resolvePublicImages } from "@core/src/shared/images";
 import type { CompanyId, UserId } from "@shared/identity";
@@ -52,6 +51,7 @@ export const inbox = {
     readMessageCount: () => messagingConnection.messageCount(access.companyId),
     readConnection: () => messagingConnection.read(access),
     hasLinkedNumber,
+    freeMessagesPerMonth,
   }),
   read: (input: Readonly<{ chatId: string; before: MessageCursor | null }>, access: InboxAccess) => readInboxChat(input, {
     findInboxChat,

@@ -41,6 +41,8 @@ export type ListInboxChatsDependencies = Readonly<{
   readMessageCount: () => Promise<Result<Readonly<{ sent: number; stopped: boolean }> | null, Readonly<{ message: string }>>>;
   readConnection: () => Promise<Result<AnswerConnection, Readonly<{ message: string }>>>;
   hasLinkedNumber: () => Promise<Result<boolean, InboxFailure>>;
+  /** The messages the provider gives for free each month. */
+  freeMessagesPerMonth: number;
 }>;
 
 export async function listInboxChats(input: ListInboxChatsInput, deps: ListInboxChatsDependencies): Promise<Result<InboxChats, InboxFailure>> {
@@ -59,7 +61,7 @@ export async function listInboxChats(input: ListInboxChatsInput, deps: ListInbox
   if (!linked.success) return linked;
   // A count that cannot be read shows no line and does not fail the list.
   const count = await deps.readMessageCount();
-  return ok({ chats, hasMore: page.data.hasMore, unreadChats: unreadChats.data, freeMessages: freeMessagesLine(count.success ? count.data : null),
+  return ok({ chats, hasMore: page.data.hasMore, unreadChats: unreadChats.data, freeMessages: freeMessagesLine(count.success ? count.data : null, deps.freeMessagesPerMonth),
     numberState: numberState(connection.success ? connection.data : null, linked.data) });
 }
 

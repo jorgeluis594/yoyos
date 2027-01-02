@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { unshownKinds } from "@core/src/features/chats/domain/provider-message";
+import { unshownKinds } from "@core/src/features/chats/unshown-kinds-composition";
 
 /** What the web and core say to each other about the inbox. Web only: the installed app does not use it. */
 

@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { unshownKinds } from "@core/src/features/chats/domain/provider-message";
+import { unshownKinds } from "@core/src/features/chats/unshown-kinds-composition";
 import type { InboxChatsQuery } from "@core/src/features/inbox/application/list-inbox-chats";
 import type { ConversationRow, InboxChatHead } from "@core/src/features/inbox/application/read-inbox-chat";
 import type { InboxFailure } from "@core/src/features/inbox/application/resolve-answer-state";

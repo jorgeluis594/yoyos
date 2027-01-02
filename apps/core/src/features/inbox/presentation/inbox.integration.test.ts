@@ -259,6 +259,38 @@ test("a reply of Yoyos and its copy, also one that arrives before its id is save
   expect(published.filter((name) => name === "message_created")).toHaveLength(3);
 });
 
+test("a store message after an unshown one in the same delivery leaves the chat read", async () => {
+  const shop = await business();
+  const rosaChat = await shop.deliver(shop.person("rosa"), [unshown(), written("ya lo veo")]);
+  const luisChat = await shop.deliver(shop.person("luis"), [unshown(), written("ya lo veo"), message("gracias")]);
+
+  expect((await shop.chat(rosaChat)).unreadCount).toBe(0);
+  expect((await shop.chat(luisChat)).unreadCount).toBe(1);
+});
+
+test("a reply the provider reports later as not delivered raises its chat in the list", async () => {
+  const shop = await business();
+  const chatId = await shop.deliver(shop.person("rosa"), [message("hola")]);
+  const replyId = await shop.reply(chatId, { text: "Hola", state: "sent", externalMessageId: "wamid.failed", sendStartedAt: new Date() });
+  await pause();
+  await shop.deliver(shop.person("luis"), [message("buenas")]);
+  await pause();
+  const fail = () => shop.run(() => withinTransaction(() => applyConfiguredMessageStatus(
+    { externalNumberId: shop.externalNumberId, externalMessageId: "wamid.failed", reference: replyId, at: new Date(), kind: "failed", failure: "other", providerErrorCode: "131026" },
+    async () => ok("refused"))));
+
+  expect(await fail()).toEqual(ok("applied"));
+
+  const [first] = (await shop.list()).chats;
+  expect(first).toMatchObject({ id: chatId, unread: 1, last: { from: "yoyos", state: "not_sent" } });
+  const newest = (await shop.open(chatId)).items.at(-1)!;
+  const raised = (await shop.chat(chatId)).lastActivityAt!;
+  expect(raised.toISOString()).toBe(newest.at);
+  await pause();
+  expect(await fail()).toEqual(ok("ignored"));
+  expect((await shop.chat(chatId)).lastActivityAt).toEqual(raised);
+});
+
 test("a settled reply raises its chat in the list", async () => {
   const shop = await business();
   const rosa = shop.person("rosa");

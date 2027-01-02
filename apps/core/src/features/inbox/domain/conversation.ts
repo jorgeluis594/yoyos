@@ -1,13 +1,12 @@
 import type { ReplyNotSentReason } from "@core/src/features/automatic-replies/domain/reply-status";
 import type { UnshownKind } from "@core/src/features/chats/domain/provider-message";
-import type { OrderMarkKind } from "@core/src/features/orders/application/find-chat-orders";
 
 /** Where a page of a conversation ends: the next one holds what is before it. */
 export type MessageCursor = Readonly<{ at: Date; id: string }>;
 
 export type Photo = Readonly<{ kind: "ready"; url: string } | { kind: "loading" } | { kind: "unavailable" }>;
 
-export type OrderMark = Readonly<{ kind: OrderMarkKind; orderId: string; number: number }>;
+export type OrderMark = Readonly<{ kind: "created" | "changed"; orderId: string; number: number }>;
 
 /** What happened to a message of Yoyos that left, may have left or did not. */
 export type YoyosStatus =
