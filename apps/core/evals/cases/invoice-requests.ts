@@ -11,8 +11,8 @@ const polo = line("polo-basico", M_NEGRO);
 const seller = (text: string) => ({ from: "seller" as const, text });
 const on = { order: [polo], automaticIssue: true as const };
 
-/** The request is no change of the order: the reader may answer it as nothing asked or as a question. */
-const reading = (invoiceRequested: boolean) => (["no_intent", "questions"] as const).map((outcome) => ({ invoiceRequested, outcomes: [outcome], notice: null }));
+/** The request is no change of the order: the reader may answer it as nothing asked, a question or another matter, and all are silent (docs/message-to-order.md, «Rules»). */
+const reading = (invoiceRequested: boolean) => (["no_intent", "questions", "not_sales"] as const).map((outcome) => ({ invoiceRequested, outcomes: [outcome], notice: null }));
 const asked = reading(true);
 const notAsked = reading(false);
 const nothingOrdered = { intent: "no_intent" as const };
