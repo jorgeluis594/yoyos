@@ -1,8 +1,8 @@
 import { orderAggregateSchema } from "@shared/contracts/orders";
 
 /**
- * The order as the apps installed before `x-order-fulfillment-authors` parse it. The keys are written one by one on purpose: a key added to
- * the contract later is not picked, and this strict object refuses an answer that carries it.
+ * The order as the apps installed before `x-order-fulfillment-authors` parse it. The top-level keys are written one by one on purpose: one
+ * added to the contract later is not picked, and this strict object refuses an answer that carries it. Nested schemas follow the current contract.
  */
 export const mainOrderSchema = orderAggregateSchema.pick({ checkoutEnabledAt: true, checkoutConfirmedAt: true, number: true, id: true, companyId: true,
   sellerId: true, buyer: true, buyerContact: true, source: true, createdAt: true, scheduledDispatchDate: true, shippedAt: true, deliveredAt: true,
