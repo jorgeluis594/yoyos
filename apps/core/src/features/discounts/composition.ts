@@ -10,7 +10,7 @@ import type { DeliverySettingsAccess } from "@core/src/features/delivery-setting
 import type { DiscountError, DiscountKind } from "@core/src/features/discounts/domain/discount";
 import type { SellerCap } from "@core/src/features/discounts/domain/seller-cap";
 import { findDiscount } from "@core/src/features/discounts/application/find-discount";
-import { listDiscounts } from "@core/src/features/discounts/application/list-discounts";
+import { listDiscounts, type DiscountListCriteria, type ListDiscountsDependencies } from "@core/src/features/discounts/application/list-discounts";
 import { saveFreeDelivery, type SaveFreeDeliveryInput } from "@core/src/features/discounts/application/save-free-delivery";
 import { savePromotion, type SavePromotionInput } from "@core/src/features/discounts/application/save-promotion";
 import { readSellerCap, saveSellerCap } from "@core/src/features/discounts/application/seller-cap";
@@ -39,7 +39,9 @@ const saved = (userId: string, discountId: string, kind: DiscountKind, created: 
 
 /** «Descuentos» of the current tenant, for the web routes. */
 export const discounts = {
-  list: (page: number) => listDiscounts({ page }, { readSummaries, readPromotions, readFreeDeliveries, countUnreachedProducts, today }),
+  /** `countOrders` belongs to `orders`, which reads discounts: it comes from `src/composition` so the features do not depend on each other. */
+  list: (criteria: DiscountListCriteria, countOrders: ListDiscountsDependencies["countOrders"]) =>
+    listDiscounts(criteria, { readSummaries, readPromotions, readFreeDeliveries, countUnreachedProducts, countOrders, today }),
   find: (kind: DiscountKind, id: string) => findDiscount({ kind, id }, { readPromotions, readFreeDeliveries, readProducts, today }),
   searchProducts: (search: string) => discountQuery("search_products", () => searchPricedProducts(search, productSearchLimit)),
   zones: readZones,

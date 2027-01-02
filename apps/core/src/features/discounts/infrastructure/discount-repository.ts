@@ -15,11 +15,11 @@ const dateOf = (value: string) => new Date(`${value}T00:00:00.000Z`);
 type Read<T> = Promise<Result<T, DiscountError>>;
 
 export async function readSummaries(): Read<readonly ListedDiscount[]> {
-  const select = { id: true, startsOn: true, endsOn: true, switchedOff: true, createdAt: true } as const;
+  const select = { id: true, name: true, startsOn: true, endsOn: true, switchedOff: true, createdAt: true } as const;
   return discountQuery("list_discounts", async () => {
     const [promotions, freeDeliveries] = [await prisma.productPromotion.findMany({ select }), await prisma.freeDelivery.findMany({ select })];
     const summary = (kind: DiscountKind) => (row: (typeof freeDeliveries)[number]): ListedDiscount =>
-      ({ kind, id: row.id, startsOn: day(row.startsOn), endsOn: row.endsOn ? day(row.endsOn) : null, switchedOff: row.switchedOff, createdAt: row.createdAt });
+      ({ kind, id: row.id, name: row.name, startsOn: day(row.startsOn), endsOn: row.endsOn ? day(row.endsOn) : null, switchedOff: row.switchedOff, createdAt: row.createdAt });
     return [...promotions.map(summary("promotion")), ...freeDeliveries.map(summary("free_delivery"))];
   });
 }

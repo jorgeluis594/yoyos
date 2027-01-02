@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { nextCalendarDay, salesCalendarDay } from "@shared/orders-date";
-import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { listDiscountsWithOrders } from "@core/src/composition/discount-list";
 import { discounts, type DiscountAccess } from "@core/src/features/discounts/composition";
+import type { CompanyId } from "@core/src/features/orders/domain/order";
 import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { createSalesStore } from "@core/tests/support/sales-summary-seed";
@@ -24,7 +26,7 @@ const freeDelivery = (id: string = randomUUID()) => ({
   id, version: null as number | null, name: "Entrega gratis Lima", minimum: 100, zones: { kind: "all" as const }, startsOn: today, endsOn: null as string | null,
 });
 const listed = async () => {
-  const list = await discounts.list(1);
+  const list = await listDiscountsWithOrders({ search: null, state: null, page: 1 }, { companyId: getCompanyId() as CompanyId });
   if (!list.success) throw new Error(list.error.message);
   return list.data.rows;
 };
