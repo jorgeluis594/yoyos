@@ -7,6 +7,6 @@ export type ProviderMessageGroup = Readonly<{ externalNumberId: string; person: 
 export type ProviderDelivery = Readonly<{
   groups: readonly ProviderMessageGroup[];
   answeredSyncs: readonly Readonly<{ externalNumberId: string; kind: "contacts" | "history"; declined: boolean }>[];
-  /** Messages of a kind Yoyos does not read: audio, reactions, documents, groups and the like. */
+  /** Messages of a kind Yoyos does not read: videos, reactions, documents, groups and the like. */
   unsupported: number;
 }>;

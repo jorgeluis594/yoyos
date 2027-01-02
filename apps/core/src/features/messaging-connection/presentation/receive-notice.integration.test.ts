@@ -148,11 +148,11 @@ test("a message repeated three times is stored and published once", async () => 
   expect(read()).toHaveLength(1);
 });
 
-test("audio, a reaction, a document and a group message store nothing and answer 200", async () => {
+test("a video, a reaction, a document and a group message store nothing and answer 200", async () => {
   capturePublications();
   const { companyId, number } = await connectedCompany();
   const other = (type: string) => ({ from_user_id: buyer, id: `wamid.${type}`, timestamp: String(secondsFromNow(0)), type });
-  expect(await send(incoming(number, other("audio"), other("reaction"), other("document"), { ...text("w-group", "hola"), group_id: "g1" }))).toBe(200);
+  expect(await send(incoming(number, other("video"), other("reaction"), other("document"), { ...text("w-group", "hola"), group_id: "g1" }))).toBe(200);
   expect(await texts(companyId)).toEqual([]);
   expect(published).toEqual([]);
 });
@@ -238,6 +238,47 @@ test("with the history accepted, 29 days enter and 31 do not", async () => {
   expect(await send(history(number, text("h1", "29 días", daysAgo(29)), text("h2", "31 días", daysAgo(31))))).toBe(200);
   expect(await texts(companyId)).toEqual(["29 días"]);
   expect(published).toEqual([]);
+});
+
+test("the audios of the buyer and the seller are stored with their files, once, and nobody reads them", async () => {
+  capturePublications();
+  const { companyId, number } = await connectedCompany();
+  const other = await connectedCompany();
+  const bytes = Buffer.from("OggS voice note");
+  fake.script.media["audio-1"] = { bytes, mimeType: "audio/ogg; codecs=opus" };
+  fake.script.media["audio-2"] = { bytes, mimeType: "audio/ogg; codecs=opus" };
+  const audio = (id: string, mediaId: string, sender: object) => ({ ...sender, id, timestamp: String(secondsFromNow(0)), type: "audio", audio: { id: mediaId, mime_type: "audio/ogg; codecs=opus", sha256: "abc", voice: true } });
+  const fromBuyer = incoming(number, audio("a1", "audio-1", { from: "51988111222", from_user_id: buyer }), text("w1", "quiero el polo"));
+  const fromSeller = notice(number, { contacts: [{ user_id: buyer, wa_id: "51988111222" }], message_echoes: [audio("a2", "audio-2", { from: number.phone, to: "51988111222", to_user_id: buyer })] }, "smb_message_echoes");
+  expect([await send(fromBuyer), await send(fromBuyer), await send(fromSeller)]).toEqual([200, 200, 200]);
+  const messages = () => withTenantIsolation(companyId, async () => await prisma.chatMessage.findMany({ orderBy: { audioMediaId: { sort: "asc", nulls: "last" } } }));
+  expect((await messages()).map(({ type, direction }) => [type, direction])).toEqual([["audio", "incoming"], ["audio", "outgoing"], ["text", "incoming"]]);
+
+  const due = () => published.filter((event) => event.name === "message_audio_due").map((event) => event.payload);
+  const handler = bus.workerEventBus().handlers.find(({ name }) => name === "message_audio_due")!;
+  const bring = (payload: object) => (handler.handler as (...args: unknown[]) => Promise<{ success: boolean }>)(payload, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+  // A failed download leaves the message and is worth retrying.
+  fake.script.override = (request) => request.path.endsWith("/audio-1") ? { kind: "status", status: 500 } : null;
+  expect(await bring(due()[0]!)).toMatchObject({ success: false, error: { retryable: true } });
+  expect((await messages())[0]).toMatchObject({ audioMediaId: "audio-1", audioKey: null });
+  fake.script.override = null;
+  const before = stored.size;
+  for (const payload of due()) expect(await bring(payload)).toEqual(ok(undefined));
+  const [first, second, written] = await messages();
+  expect([first, second].map((message) => Buffer.from(stored.get(message!.audioKey!)!))).toEqual([bytes, bytes]);
+  expect(stored.size).toBe(before + 2);
+
+  expect(read().map((event) => event.payload.messageId)).toEqual([written!.id]);
+  const { chatRepository } = await import("@core/src/features/chats/infrastructure/chat-repository");
+  const { findOrderSourceMessage } = await import("@core/src/features/chats/infrastructure/order-source-message-repository");
+  await withTenantIsolation(companyId, async () => {
+    const recent = await chatRepository.findRecentChatMessages({ chatId: written!.chatId, anchor: new Date(Date.now() + 60_000), messageId: randomUUID(), limit: 10, windowHours: 1 });
+    expect(recent).toMatchObject({ success: true, data: [{ id: written!.id }] });
+    expect(await chatRepository.findLastMessageTime(written!.chatId, "outgoing", [])).toEqual(ok(null));
+    expect(await chatRepository.hasOutgoingMessageBetween(written!.chatId, new Date(0), new Date(Date.now() + 60_000))).toEqual(ok(false));
+    expect(await findOrderSourceMessage(first!.id)).toEqual(ok(null));
+  });
+  expect(await withTenantIsolation(other.companyId, async () => await prisma.chatMessage.count())).toBe(0);
 });
 
 test("the worker brings the photo of a notice and releases what waits for one that does not arrive", async () => {

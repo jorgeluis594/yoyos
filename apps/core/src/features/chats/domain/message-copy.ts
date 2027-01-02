@@ -6,7 +6,9 @@ export type MessageWay = "phone" | "provider";
 
 export type CopyContent =
   | Readonly<{ type: "text"; text: string }>
-  | Readonly<{ type: "image"; caption: string | null; imageId: string | null; photoState: PhotoState; contentHash: string | null }>;
+  | Readonly<{ type: "image"; caption: string | null; imageId: string | null; photoState: PhotoState; contentHash: string | null }>
+  /** Only the provider brings it. `key` is null until its file is stored. */
+  | Readonly<{ type: "audio"; mediaId: string; key: string | null }>;
 
 /** A message of a chat as the comparison between ways sees it. */
 export type CopyRow = Readonly<{
@@ -40,7 +42,7 @@ const gap = (a: Date | null, b: Date | null) => a === null || b === null ? null 
 
 function sameContent(a: CopyContent, b: CopyContent): boolean {
   if (a.type === "text") return b.type === "text" && a.text === b.text;
-  return b.type === "image" && a.caption === b.caption && a.contentHash !== null && a.contentHash === b.contentHash;
+  return a.type === "image" && b.type === "image" && a.caption === b.caption && a.contentHash !== null && a.contentHash === b.contentHash;
 }
 
 /** Whether a stored row and a copy of the other way, with another identifier, are one message. */

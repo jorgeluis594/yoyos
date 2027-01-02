@@ -12,19 +12,24 @@ const timestamp = z.union([z.string().regex(/^\d{1,11}$/).transform(Number), z.n
 const messageSchema = z.object({ id: text.pipe(z.string().min(1).max(512)), timestamp, type: z.string(), group_id: z.unknown().optional() });
 const textSchema = z.object({ text: z.object({ body: text.pipe(z.string().min(1)) }) });
 const imageSchema = z.object({ image: z.object({ id: text.pipe(z.string().min(1).max(512)), caption: text.optional() }) });
+const audioSchema = z.object({ audio: z.object({ id: text.pipe(z.string().min(1).max(512)) }) });
 
 export type MessageReading = ProviderMessage | "unsupported" | "invalid";
 
-/** Text and images of one person; a group, an audio, a reaction, an edit or a deletion is not read further. */
+/** Text, images and audios of one person; a group, a reaction, an edit or a deletion is not read further. */
 export function providerMessageOf(value: unknown, direction: ProviderMessage["direction"]): MessageReading {
   const message = messageSchema.safeParse(value);
   if (!message.success) return "invalid";
   const { id, timestamp: seconds, type, group_id } = message.data;
-  if (group_id !== undefined || (type !== "text" && type !== "image")) return "unsupported";
+  if (group_id !== undefined || (type !== "text" && type !== "image" && type !== "audio")) return "unsupported";
   const base = { externalMessageId: id as ProtocolMessageId, direction, sentAt: new Date(seconds * 1000) };
   if (type === "text") {
     const read = textSchema.safeParse(value);
     return read.success ? { ...base, content: { type, text: read.data.text.body } } : "invalid";
+  }
+  if (type === "audio") {
+    const read = audioSchema.safeParse(value);
+    return read.success ? { ...base, content: { type, mediaId: read.data.audio.id } } : "invalid";
   }
   const read = imageSchema.safeParse(value);
   return read.success ? { ...base, content: { type, mediaId: read.data.image.id, caption: read.data.image.caption || null } } : "invalid";

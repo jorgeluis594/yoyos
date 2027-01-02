@@ -1,11 +1,12 @@
 import { err } from "@shared/functional";
 import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
-import { parseHeldMessagesDue, parseMessageCreated, parseMessagePhotoDue } from "@core/src/features/chats/infrastructure/event-payloads";
+import { parseHeldMessagesDue, parseMessageAudioDue, parseMessageCreated, parseMessagePhotoDue } from "@core/src/features/chats/infrastructure/event-payloads";
 // Never through chats/index: it reaches the event bus, which imports this file.
 import { createMessagePhotoHandlers, createReleaseHeldMessagesHandler } from "@core/src/features/chats/chat-events";
-import { bringMessagePhotoPolicy, bringMessagePhotoQueueId, messagePhotoDeadLetterId, messagePhotoDeadLetterPolicy, releaseHeldMessagesPolicy,
+import { createMessageAudioHandlers } from "@core/src/features/chats/audio-events";
+import { bringMessageAudioPolicy, bringMessageAudioQueueId, bringMessagePhotoPolicy, bringMessagePhotoQueueId, messageAudioDeadLetterId, messagePhotoDeadLetterId, messagePhotoDeadLetterPolicy, releaseHeldMessagesPolicy,
   releaseHeldMessagesQueueId } from "@core/src/features/chats/application/message-photo-policy";
-import { fetchPhoto } from "@core/src/features/messaging-connection/photo-composition";
+import { fetchAudio, fetchPhoto } from "@core/src/features/messaging-connection/photo-composition";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
   findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
@@ -155,10 +156,13 @@ export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelle
 /** Every handler, with the ones of chats that publish again: they are given the publisher because this file cannot import the event bus. */
 export function eventHandlersWith(publisher: EventPublisher<AppEvents>): AnyEventSubscription<AppEvents>[] {
   const photos = createMessagePhotoHandlers(fetchPhoto, publisher);
+  const audios = createMessageAudioHandlers(fetchAudio);
   return [
     ...eventHandlers,
     defineEventHandler<AppEvents, "message_photo_due">("message_photo_due", photos.handler, { id: bringMessagePhotoQueueId, parsePayload: parseMessagePhotoDue,
       policy: { ...bringMessagePhotoPolicy, deadLetter: { id: messagePhotoDeadLetterId, handler: photos.deadLetterHandler, policy: messagePhotoDeadLetterPolicy } } }),
+    defineEventHandler<AppEvents, "message_audio_due">("message_audio_due", audios.handler, { id: bringMessageAudioQueueId, parsePayload: parseMessageAudioDue,
+      policy: { ...bringMessageAudioPolicy, deadLetter: { id: messageAudioDeadLetterId, handler: audios.deadLetterHandler, policy: messagePhotoDeadLetterPolicy } } }),
     defineEventHandler<AppEvents, "held_messages_due">("held_messages_due", createReleaseHeldMessagesHandler(publisher),
       { id: releaseHeldMessagesQueueId, parsePayload: parseHeldMessagesDue, policy: releaseHeldMessagesPolicy }),
   ];
