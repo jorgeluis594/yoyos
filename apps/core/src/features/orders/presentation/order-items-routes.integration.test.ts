@@ -5,6 +5,8 @@ import { branchesHeader } from "@shared/contracts/branches";
 import type { CompanyId, UserId } from "@shared/identity";
 import { chatPendingsHeader, orderReviewResponseSchema } from "@shared/contracts/order-review";
 import { orderAggregateSchema, pickerCatalogSchema } from "@shared/contracts/orders";
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
@@ -33,8 +35,8 @@ const base = `http://127.0.0.1:${address.port}`;
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const cleanups: (() => Promise<void>)[] = [];
 
-async function call(path: string, cookie: string, input?: unknown, method?: string) {
-  return fetch(`${base}${path}`, { method: method ?? (input === undefined ? "GET" : "POST"), headers: { origin, cookie, ...(input === undefined ? {} : { "content-type": "application/json" }) },
+async function call(path: string, cookie: string, input?: unknown, method?: string, extra?: Readonly<Record<string, string>>) {
+  return fetch(`${base}${path}`, { method: method ?? (input === undefined ? "GET" : "POST"), headers: { origin, cookie, ...extra, ...(input === undefined ? {} : { "content-type": "application/json" }) },
     ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
 }
 
@@ -111,6 +113,20 @@ test("PATCH items lowers a quantity and removes a line with the edit's revisions
   // Malformed edits and unknown orders.
   expect((await call(`/api/orders/${seller.orderId}/items`, seller.cookie, { version: 1, base: "x", lines: [] }, "PATCH")).status).toBe(400);
   expect((await call(`/api/orders/${randomUUID()}/items`, seller.cookie, edit, "PATCH")).status).toBe(404);
+});
+
+test("the item edit and addition answers carry who delivered and shipped only with the header", async () => {
+  const seller = await openOrder();
+  for (const readsAuthors of [false, true]) {
+    const headers: Record<string, string> = readsAuthors ? { [orderFulfillmentAuthorsHeader]: "1" } : {};
+    const path = `/api/orders/${seller.orderId}/items`;
+    const edit = { version: 1, base: (await seller.aggregate()).revisions.items, lines: [{ variantId: seller.poloId, quantity: readsAuthors ? 2 : 1 }] };
+    for (const response of [await call(path, seller.cookie, edit, "PATCH", headers),
+      await call(path, seller.cookie, { version: 1, additionId: randomUUID(), variantId: seller.gorraId, quantity: 1 }, "POST", headers)]) {
+      expect(response.status).toBe(200);
+      parseAsClient((await response.json() as { order: unknown }).order, readsAuthors);
+    }
+  }
 });
 
 test("PATCH items answers ORDER_CHANGED when a message changed the items meanwhile", async () => {

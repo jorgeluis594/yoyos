@@ -70,6 +70,10 @@ import { isChangeNoticeArmed, type ChangeNoticeFacts } from "@core/src/features/
 import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
+import { readShipmentVoucher, type ShipmentVoucherDependencies } from "@core/src/features/orders/application/read-shipment-voucher";
+import { applyReception, type AppliedReception, type ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
+import type { FulfillOrderError } from "@core/src/features/orders/application/fulfill-order";
+import type { ReceptionReading } from "@core/src/features/orders/domain/reception";
 import { settleEditStock, type SettleEditStockDependencies } from "@core/src/features/orders/application/apply-items-edit";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -122,6 +126,8 @@ export type ApplyChatMessageOutcome =
     closing: OrderClosing; additionsOnly: boolean;
     /** What a screenshot reading decided, for the case storage after commit; null for text and for photos with no screenshot reading. */ photoCase: PhotoCase | null;
     replyTurn: boolean; replyDue: boolean }>
+  /** A photo of the seller was read as a courier's voucher. */
+  | Readonly<{ kind: "voucher"; outcomes: ChatMessageOutcomes; noticeDue: boolean; replyDue: false }>
   | Readonly<{ kind: "already_processed"; noticeDue: boolean; replyDue: boolean }>
   | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>;
 
@@ -153,6 +159,10 @@ export type ChatMessageLimits = ChatOrderLimits & Readonly<{
   maxReaderProducts: number;
   maxReaderItems: number;
   maxReaderTextChars: number;
+  /** How far back a delivered order of the buyer still makes a confirmation doubtful. */
+  receptionRecentDays: number;
+  /** How many days before a voucher's date an order marked by hand may have been sent with it. */
+  voucherSentBeforeDays: number;
 }>;
 
 /** What the staged reading adds to the limits: the whole-reading budget, the candidates per mention, the trace retention and the shadow wait. */
@@ -163,6 +173,21 @@ export type UnverdictedChanges = Readonly<{ open: readonly OrderItemChange[]; la
 export type ChatMemory = Readonly<{ lastIncomingPhoto: LastIncomingPhoto | null; lastRequestAt: Date | null }>;
 
 export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonly<{
+  /** Since when the business issues its documents by itself, or null while off: only then is a message read for a request of a business one. */
+  findAutomaticIssueSince: () => Promise<Result<Date | null, PersistenceError | InvalidStoredData>>;
+  /**
+   * Keeps the request in the chat's orders that are neither cancelled nor completed, and in `alsoOrderId`, which the same message may have just
+   * completed; without any, in the chat, for its next order.
+   */
+  saveInvoiceRequest: (chatId: ChatId, alsoOrderId: OrderId | null, at: Date) => Promise<Result<null, PersistenceError>>;
+  /** Locks the orders that would take the request, before any other order or the company row is locked. */
+  lockInvoiceRequestOrders: (chatId: ChatId) => Promise<Result<null, PersistenceError>>;
+  /** Whether a text that no stage read asks for a business document. */
+  mentionsInvoice: (text: string) => boolean;
+  /** What the buyer's words about having their order need; see `applyReception`. */
+  reception: ReceptionDependencies;
+  /** What a photo the seller sends needs; see `readShipmentVoucher`. */
+  voucher: Omit<ShipmentVoucherDependencies, "sentBeforeDays">;
   /** The company's order closing rule: read once for the reading, and again inside the transaction after the contact lock. */
   findOrderClosing: () => Promise<Result<OrderClosing, PersistenceError | InvalidStoredData>>;
   findDocumentClosedOrderIds: FindDocumentClosedOrderIds<PersistenceError>;
@@ -252,7 +277,7 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
 }>;
 
 type Input = Readonly<{ companyId: CompanyId; messageId: ChatMessageId }>;
-type RunError = ActiveDiscountsError | PersistenceError | InvalidStoredData | ContactNotFound | SellerUnavailable | MessageAlreadyProcessed | OrderDomainError;
+type RunError = FulfillOrderError | ActiveDiscountsError | PersistenceError | InvalidStoredData | ContactNotFound | SellerUnavailable | MessageAlreadyProcessed | OrderDomainError;
 
 /** Placeholder of `NewChatOrderSeed.number` when `needsNewChatOrder` says no order is created. */
 const unusedNumber = 0 as OrderNumber;
@@ -269,7 +294,11 @@ const hasChanges = (changes: OrderItemChanges) => changes.added.length + changes
 export const hasReadableText = (text: string | null): text is string => text !== null && /[\p{L}\p{N}]/u.test(text);
 
 /** The chat's order and its alive pendings as the reader sees them: unlocked, and the transaction decides again under lock. */
-type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings; memory: ChatMemory; closing: OrderClosing }>;
+type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings; memory: ChatMemory; closing: OrderClosing;
+  /** The chat has an order that waits for delivery, so the message is also read for what it says of having it. */
+  awaitsDelivery: boolean;
+  /** Automatic issue is on, so the message is also read for a request of a business document. */
+  asksInvoice: boolean }>;
 /** The locked state the checks and the decision read. */
 type Locked = Readonly<{ target: ChatOrderTarget; alive: readonly StoredChatPending[]; memory: ChatMemory }>;
 type Decision = Readonly<{ actions: readonly [ResolvedChatAction, ...ResolvedChatAction[]]; decided: DecidedChanges | null; /** The products the decision used for the message's photo, when they may differ from the shown ones. */ photoProductIds?: readonly ProductId[] }>;
@@ -280,6 +309,8 @@ type Plan = Readonly<{
   /** The message was read with intent `requests`: it sets `lastRequestAt`. */
   intentRequests: boolean;
   kind: "text" | "photo";
+  /** The intent could not tell what the whole message asks for, if anything. */
+  unsure?: true;
   shownProductIds: readonly ProductId[];
   /** Which request each variant's change belongs to, to point its row at the request's quote. */
   quoteIds: ReadonlyMap<string, QuoteId>;
@@ -307,7 +338,7 @@ type TraceData = Readonly<{
   actionKinds: readonly string[];
 }>;
 type Staged = Readonly<{ plan: Plan; data: TraceData; photoCase?: Readonly<{ reading: ScreenshotReading; identification: ImageIdentification }>; /** The unlocked checks already hold a text miss, so the catalog readiness decides their silence. */ hasTextMiss: boolean }>;
-type Applied = Readonly<{ applied: AppliedChatMessage; decided: DecidedChanges | null; commitAt: Date }>;
+type Applied = Readonly<{ applied: AppliedChatMessage; decided: DecidedChanges | null; commitAt: Date; reception: AppliedReception | null }>;
 
 const emptyData = (startedAt: Date, answer: ReadingTrace["answer"] = "no_intent"): TraceData =>
   ({ intent: null, context: null, photo: null, started: null, records: [], confirmingRun: false, startedAt, answer, actionKinds: [] });
@@ -323,7 +354,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   if (!found.success) return err(toApplyError(found.error));
   const message = found.data;
   if (!message || message.companyId !== input.companyId) return err({ code: "MESSAGE_NOT_FOUND", message: "Message is not available" });
-  if (message.direction === "outgoing") return ok({ kind: "skipped", reason: "outgoing_message" });
+  if (message.direction === "outgoing") return applySellerMessage(message, deps, signal);
   // A photo that could not be brought has nothing to read, and the seller has to know.
   if (message.type === "image" && !message.imageId) return err({ code: "PHOTO_UNAVAILABLE", message: "The photo of the message is not available" });
   if (!message.imageId && !hasReadableText(message.text)) return ok({ kind: "skipped", reason: "empty_text" });
@@ -351,9 +382,17 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
       if (readiness.data === "no_active_products" || readiness.data === "all_products_hidden") plan = withSilentTextMisses(plan);
     }
     const turn = reply ? { said: staged.data.data.said ?? staged.data.data.intent } : null;
-    const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, deps));
+    const reception = staged.data.data.started?.reception ?? null;
+    // Any doubt counts as asked: a personal document issued in place of a business one cannot be undone.
+    const requested = staged.data.data.started?.invoiceRequested;
+    // A text the intent did not answer about is still looked at for the words.
+    const invoiceAsked = requested !== undefined ? requested !== "no"
+      : state.data.asksInvoice && deps.mentionsInvoice((message.imageId ? message.caption : message.text) ?? "");
+    const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, { reception, invoiceAsked }, deps));
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
-    const { applied, decided, commitAt } = committed.data;
+    const { applied, decided, commitAt, reception: received } = committed.data;
+    if (received) log.info({ event: "chat_reception_decided", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, orderNumber: received.orderNumber,
+      reading: received.reading, confirmed: received.confirmed, result: received.result, reason: received.reason }, "chat_reception_decided");
     if (applied.discountsRemoved && applied.orderId)
       deps.reportChatDiscountsRemoved({ companyId: input.companyId, orderId: applied.orderId, messageId: input.messageId, ...applied.discountsRemoved });
     if (applied.lateAnswer) log.info({ event: "chat_late_answer_ignored", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, ...applied.lateAnswer }, "chat_late_answer_ignored");
@@ -371,6 +410,18 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   } finally {
     shadowEnd.abort();
   }
+}
+
+/** Of the seller's messages only a photo is read, as the voucher of a package they left with a courier. */
+async function applySellerMessage(message: ChatSourceMessage, deps: ApplyChatMessageDependencies, signal: AbortSignal): Promise<Result<ApplyChatMessageOutcome, ApplyChatMessageError>> {
+  const skipped = ok({ kind: "skipped", reason: "outgoing_message" } as const);
+  if (message.type !== "image") return skipped;
+  const read = await readShipmentVoucher(message, { ...deps.voucher, sentBeforeDays: deps.limits.voucherSentBeforeDays }, signal);
+  if (!read.success) return read.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(message.id, deps) : err(toApplyError(read.error));
+  if (!read.data) return skipped;
+  const { outcomes, log: entry } = read.data;
+  log.info({ event: "chat_voucher_decided", companyId: message.companyId, chatId: message.chatId, messageId: message.id, ...entry }, "chat_voucher_decided");
+  return ok({ kind: "voucher", outcomes, noticeDue: chooseSellerNotice(outcomes) !== null, replyDue: false });
 }
 
 /** A failed read of the reply context reads the message as with the setting off: it never stops or delays an order. */
@@ -446,8 +497,19 @@ async function loadChatState(chatId: ChatId, deps: ApplyChatMessageDependencies)
   const facts = await readPendingLifeFacts(stored.data.pendings, target.data, openedSince.data, closing.data, deps.findDocumentClosedOrderIds);
   if (!facts.success) return facts;
   const life = pendingLife(stored.data, facts.data, deps.clock(), deps.limits.pendingTtlMs);
-  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive }, memory: memory.data, closing: closing.data });
+  const awaiting = await deps.reception.findOrdersAwaitingDelivery(chatId);
+  if (!awaiting.success) return awaiting;
+  const issuing = await deps.findAutomaticIssueSince();
+  if (!issuing.success) return issuing;
+  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive }, memory: memory.data, closing: closing.data, awaitsDelivery: awaiting.data.length > 0,
+    asksInvoice: issuing.data !== null });
 }
+
+/** Tells the intent stage what else to read; with nothing to add, the context is exactly as it was. */
+const readingContextFor = (context: ReadingContextData, state: ChatState): ReadingContextData =>
+  state.awaitsDelivery || state.asksInvoice
+    ? { ...context, input: { ...context.input, ...(state.awaitsDelivery ? { awaitsDelivery: true as const } : {}), ...(state.asksInvoice ? { asksInvoice: true as const } : {}) } }
+    : context;
 
 const readingMessageOf = (message: ChatSourceMessage): ReadingMessage => message;
 
@@ -458,7 +520,7 @@ async function applyText(message: ChatSourceMessage, state: ChatState, deps: App
   if (text.length > deps.limits.maxReaderTextChars) return ok({ plan: reportPlan(textTooLong()), data: emptyData(startedAt), hasTextMiss: false });
   const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, state.closing, reply);
   if (!context.success) return context;
-  return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: "text", shown: [], photo: null });
+  return readStaged({ message, state, deps, signal, startedAt, context: readingContextFor(context.data, state), kind: "text", shown: [], photo: null });
 }
 
 type StagedRead = Readonly<{
@@ -496,7 +558,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   }
   if (primary.intent.kind === "no_intent") return ok({ plan: reportPlan({ kind: "no_intent" }, read.kind === "text" ? "text" : "photo"), data, hasTextMiss: false });
   if (primary.intent.kind === "not_sales") return ok({ plan: reportPlan({ kind: "not_sales" }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "not_sales" }, hasTextMiss: false });
-  if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "doubt" }, hasTextMiss: false });
+  if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: { ...reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), ...(primary.intent.kind === "unsure" ? { unsure: true as const } : {}) }, data: { ...data, answer: "doubt" }, hasTextMiss: false });
   const chain = primary.chain;
   const language = primary.intent.language;
   const extracted = new Set([...chain.requests.map(({ request }) => request.request), ...chain.absorbed ?? []]);
@@ -624,6 +686,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   ]);
   if (!context.success) return context;
   if (!image.success) return image;
+  const readingContext = readingContextFor(context.data, state);
   const recentMessages = context.data.input.context.flatMap(({ direction, text }) => text ? [{ from: direction === "incoming" ? "buyer" as const : "seller" as const, text }] : []);
   const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages, ...(reply ? { asksPayment: true as const } : {}) }, signal);
   if (!identified.success) return identified;
@@ -642,7 +705,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
     if (!named.success) return named;
     const messagePhoto: MessagePhoto = { search, products: named.data };
     const answeredByAnother = readable && !!deps.stages && oneSameModelShowsIt(search);
-    const read = { message, state, deps, signal, startedAt, context: context.data, shown: [], photo, vocabulary, messagePhoto };
+    const read = { message, state, deps, signal, startedAt, context: readingContext, shown: [], photo, vocabulary, messagePhoto };
     if (products === "not_found" && !answeredByAnother) {
       const missed: Staged = { plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false };
       // A store that cannot recognize photos stays silent about the miss, unless the caption may be about buying.
@@ -656,7 +719,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
     const shown = products === "not_product" || products === "not_found" ? [] : products;
     if (shown.length && (!readable || caption === null)) return fixedPhoto(message, shown, caption !== null && !readable, state, deps, signal, startedAt, photo);
     if (!deps.stages || caption === null) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
-    return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, vocabulary, messagePhoto });
+    return readStaged({ message, state, deps, signal, startedAt, context: readingContext, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, vocabulary, messagePhoto });
   };
   const result = await staged();
   if (!result.success) return result;
@@ -853,14 +916,23 @@ const lateActions = (answer: Exclude<LateAnswer, { kind: "none" }>): Decision =>
   ({ actions: [{ kind: "report", outcome: { kind: answer.kind === "value_only" && !answer.satisfied ? "variant_only" : "no_intent" } }], decided: null });
 
 async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Set when the message leaves a turn. */ turn: Readonly<{ said: IntentReading | null }> | null,
-  deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
+  /** What the reading heard besides the order: whether the buyer has theirs (null when not asked) and whether they ask for a business document. */
+  { reception, invoiceAsked }: Readonly<{ reception: ReceptionReading | null; invoiceAsked: boolean }>, deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
   const locked = await deps.lockContact(message.contactId);
   if (!locked.success) return locked;
   const again = await deps.findOutcome(message.id);
   if (!again.success) return again;
   if (again.data) return err({ code: "MESSAGE_ALREADY_PROCESSED", message: "Message already processed" });
+  if (invoiceAsked) {
+    const held = await deps.lockInvoiceRequestOrders(message.chatId);
+    if (!held.success) return held;
+  }
   const closing = await deps.findOrderClosing();
   if (!closing.success) return closing;
+  // Before the target is chosen: an order the buyer has just confirmed is no longer open for what else the message asks.
+  const received = reception ? await applyReception({ companyId: message.companyId, chatId: message.chatId, contactId: message.contactId, messageId: message.id,
+    reception, now: deps.clock(), recentDays: deps.limits.receptionRecentDays }, deps.reception) : null;
+  if (received && !received.success) return received;
   const target = await deps.findChatOrderTargetForUpdate(message.chatId, closing.data);
   if (!target.success) return target;
   const stored = await deps.findChatPendingsForUpdate(message.chatId);
@@ -881,7 +953,10 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const planned = plan.decide({ target: target.data, alive: aliveRecognized, memory: memory.data });
   const late = await findLateAnswer(message, target.data, aliveRecognized, planned.actions, now, deps);
   if (!late.success) return late;
-  const { actions, decided } = late.data.kind === "none" ? planned : lateActions(late.data);
+  const doubtTold = received?.data.outcome?.kind === "delivery_doubt" && received.data.outcome.told && received.data.outcome.reason !== "short_stock";
+  // A message nobody could tell the meaning of is one doubt, not two: when the seller is told of its delivery, that notice says it and opens the same message. The one of missing stock opens the order instead, so there the message keeps its own doubt.
+  const read = plan.unsure && doubtTold ? { ...planned, actions: [{ kind: "report", outcome: { kind: "no_intent" } }] as const } : planned;
+  const { actions, decided } = late.data.kind === "none" ? read : lateActions(late.data);
   const replaceable = await findReplaceable(message, alive.pendings, deps);
   if (!replaceable.success) return replaceable;
   const customer = needsNewChatOrder(target.data, alive, actions, deps.limits) ? await deps.ensureCustomerForContact(message.contactId) : null;
@@ -918,7 +993,8 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const pointChanged = openOrderId !== null && pointsChanged(aliveRecognized, recognizedAfter, openOrderId);
   const orderId = createdOrder?.id ?? changedOrder?.id ?? (pointChanged ? openOrderId : null);
   let rows: MessageChanges | null = null;
-  const outcomes: ChatMessageOutcome[] = [...ended, ...applied.outcomes, ...kept.ended.map((pendingId): ChatMessageOutcome => ({ kind: "pending_ended", pendingId, reason: "limit" }))];
+  const heard = received?.data.outcome ? [received.data.outcome] : [];
+  const outcomes: ChatMessageOutcome[] = [...heard, ...ended, ...applied.outcomes, ...kept.ended.map((pendingId): ChatMessageOutcome => ({ kind: "pending_ended", pendingId, reason: "limit" }))];
   if (orderId) {
     const items = { before: target.data.kind === "open" ? target.data.order.items : [], after: openOrder?.items ?? [] };
     const quoteOf = (variantId: OrderItem["variantId"]) => {
@@ -954,6 +1030,12 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const saved = await saveChatOrder({ createdOrder: customer?.success ? createdOrder : null, changedOrder, changes,
     link: customer?.success ? { chatId: message.chatId, customerId: customer.data.customerId } : null }, deps);
   if (!saved.success) return saved;
+  // After the order of the message is saved, so that it is among the open ones.
+  if (invoiceAsked) {
+    const delivered = received?.data.outcome?.kind === "order_delivered" ? received.data.outcome.orderId : null;
+    const noted = await deps.saveInvoiceRequest(message.chatId, delivered, now);
+    if (!noted.success) return noted;
+  }
   // Marked before the pendings are saved, which deletes the unresolved rows that are no longer in the set.
   if (applied.answered) {
     const marked = await deps.markUnrecognizedAnswered(message.chatId, applied.answered, message.id);
@@ -1005,7 +1087,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const discountsRemoved = removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;
   return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId, replyTurn: turn !== null, closing: closing.data, additionsOnly: committedOrder !== null,
     lateAnswer: late.data.kind === "none" ? null : { resolutionId: late.data.resolutionId, kind: late.data.kind, noticed: late.data.kind === "value_only" && !late.data.satisfied } },
-    decided, commitAt: deps.clock() });
+    decided, commitAt: deps.clock(), reception: received?.data ?? null });
 }
 
 function variantsTouch(action: ResolvedChatAction, variantId: OrderItem["variantId"]): boolean {

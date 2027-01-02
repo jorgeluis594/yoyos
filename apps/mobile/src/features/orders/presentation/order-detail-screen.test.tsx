@@ -45,7 +45,7 @@ jest.mock("@mobile/features/tickets/composition", () => ({ tickets: { prepare: j
 jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
-  buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
+  buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", deliveredBy: null, shippedByVoucher: null, completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
   delivery: null, deliveryStatus: "delivered", stockDeducted: true, stockDue: null, itemsTotal: { amount: 12, currency: "PEN" },
@@ -85,6 +85,13 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   listWalletCandidates: async () => ({ success: true, data: [] }),
   receiptUrl: async () => ({ success: true, data: "https://images.example/receipt.jpg" }),
 } }));
+const noTaxDocument = { version: 1 as const, document: null, send: null, notIssued: null, preparing: false };
+const mockReadTaxDocument = jest.fn();
+const mockMarkHandedOver = jest.fn();
+beforeEach(() => { mockReadTaxDocument.mockReset(); mockReadTaxDocument.mockResolvedValue({ success: true, data: noTaxDocument }); mockMarkHandedOver.mockReset(); mockMarkHandedOver.mockResolvedValue({ success: true, data: null }); });
+jest.mock("@mobile/features/orders/tax-document-composition", () => ({ orderTaxDocuments: {
+  read: (...args: unknown[]) => mockReadTaxDocument(...args), markHandedOver: (...args: unknown[]) => mockMarkHandedOver(...args),
+} }));
 let mockPermissions: readonly string[] | null = null;
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
   status: "ready", permissions: mockPermissions ?? jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions, user: { id: mockUserId }, company: { id: "00000000-0000-4000-8000-000000000001", country: mockCountry },
@@ -111,6 +118,24 @@ test("immediate result shows the amount difference; history detail shows only th
   const history = render(<OrderDetailScreen />);
   await history.findByText("Completado");
   expect(history.queryByText("Revisa el importe cobrado")).toBeNull();
+});
+
+test("the order says that a message of the buyer delivered it", async () => {
+  const pickedUp: OrderAggregateResponse = { ...initialOrder, delivery: { method: "store", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, pickupPoint: { name: "Store", address: "Address", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" } } };
+  mockOrder = { ...pickedUp, deliveredBy: "buyer_message" };
+  const byMessage = render(<OrderDetailScreen />);
+  await byMessage.findByText(/^Entregado el .+ · por un mensaje del cliente$/);
+  byMessage.unmount();
+  mockOrder = pickedUp;
+  const onScreen = render(<OrderDetailScreen />);
+  await onScreen.findByText(/^Entregado el /);
+  expect(onScreen.queryByText(/por un mensaje/)).toBeNull();
+});
+
+test("the order says that a voucher shipped it", async () => {
+  mockOrder = { ...initialOrder, shippedAt: "2026-09-29T12:00:00.000Z", deliveryStatus: "shipped", shippedByVoucher: { courier: "Shalom" } };
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText(/^Enviado el .+ · por el voucher de Shalom$/);
 });
 
 test("pending detail shows the actual balance, stock and creation date", async () => {
@@ -1998,4 +2023,70 @@ test("a cancelled in-store order still offers its ticket, and no link", async ()
   const screen = render(<OrderDetailScreen />);
   expect(await screen.findByRole("button", { name: "Imprimir o compartir" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Copiar enlace" })).toBeNull();
+});
+
+const chatUrl = "https://wa.me/51999?text=boleta";
+const issuedDocument = { ...noTaxDocument, document: { kind: "consumer" as const, number: "B001-124", status: "issued" as const, voided: false },
+  send: { line: "to_send" as const, at: null, sendUrl: chatUrl } };
+
+test("the block and the button appear only for a document Yoyos issued", async () => {
+  const opened = jest.spyOn(Linking, "openURL").mockRejectedValueOnce(new Error("no app")).mockResolvedValue(true);
+  mockReadTaxDocument.mockResolvedValue({ success: true, data: issuedDocument });
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Boleta B001-124");
+  expect(screen.getByText("Envíale la boleta a tu cliente.")).toBeTruthy();
+
+  // WhatsApp did not open: nothing is recorded.
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Enviar boleta" })); });
+  expect(mockMarkHandedOver).not.toHaveBeenCalled();
+  expect(screen.getByText("Envíale la boleta a tu cliente.")).toBeTruthy();
+
+  mockReadTaxDocument.mockResolvedValue({ success: true, data: { ...issuedDocument, send: { ...issuedDocument.send, line: null } } });
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Enviar boleta" })); });
+  expect(opened).toHaveBeenLastCalledWith(chatUrl);
+  expect(mockMarkHandedOver).toHaveBeenCalledWith(mockId);
+  expect(screen.queryByText("Envíale la boleta a tu cliente.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Enviar boleta" })).toBeTruthy();
+  screen.unmount();
+
+  // A document issued by hand, or none at all: the order as it was.
+  mockReadTaxDocument.mockResolvedValue({ success: true, data: noTaxDocument });
+  const manual = render(<OrderDetailScreen />);
+  await manual.findByText("Productos");
+  await waitFor(() => expect(mockReadTaxDocument).toHaveBeenCalled());
+  expect(manual.queryByRole("button", { name: /^Enviar (boleta|factura)/ })).toBeNull();
+  opened.mockRestore();
+});
+
+test.each([
+  ["buyer_document_missing", "consumer", "No se emitió la boleta: el pedido pasa de S/ 700 y falta el documento del cliente. Emítela en la web."],
+  ["business_data_missing", "business", "No se emitió la factura: falta el RUC o la razón social. Emítela en la web."],
+  ["invoicing_unavailable", "consumer", "No se emitió la boleta: revisa tu facturación electrónica. Emítela en la web."],
+  ["failed", "consumer", "No se pudo emitir la boleta. Emítela en la web."],
+] as const)("each reason shows its line and its action: %s", async (reason, kind, line) => {
+  mockReadTaxDocument.mockResolvedValue({ success: true, data: { ...noTaxDocument, notIssued: { kind, reason } } });
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText(line);
+  expect(screen.queryByRole("button", { name: /^Enviar (boleta|factura)/ })).toBeNull();
+});
+
+test("an order whose document cannot be read is shown without it", async () => {
+  mockReadTaxDocument.mockResolvedValue({ success: false, error: { code: "UNAVAILABLE", message: "offline" } });
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Productos");
+  await waitFor(() => expect(mockReadTaxDocument).toHaveBeenCalledWith(mockId));
+  expect(screen.queryByText(/boleta|factura/i)).toBeNull();
+});
+
+test("an order that is not delivered and a person who cannot see documents ask for none", async () => {
+  mockOrder = { ...mockOrder, deliveryStatus: "pending" };
+  const pending = render(<OrderDetailScreen />);
+  await pending.findByText("Productos");
+  pending.unmount();
+  mockOrder = initialOrder;
+  mockPermissions = sellerPermissions.filter((permission) => permission !== "sale_documents.issue");
+  const without = render(<OrderDetailScreen />);
+  await without.findByText("Productos");
+  expect(mockReadTaxDocument).not.toHaveBeenCalled();
+  mockPermissions = null;
 });

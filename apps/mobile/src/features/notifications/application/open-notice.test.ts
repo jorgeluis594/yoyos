@@ -1,5 +1,5 @@
 import { err, ok } from "@shared/functional";
-import type { NoticeDestination } from "../domain/notice-destination";
+import { parseNoticeDestination, type NoticeDestination } from "../domain/notice-destination";
 import { createNoticeInbox, openNotice, type OpenNoticePorts } from "./open-notice";
 
 const company = "6f1d5c1e-5b0b-4c53-9a53-0d6a0b3b2a11";
@@ -7,12 +7,14 @@ const other = "0b1f2a43-9f3c-4f0e-8d0b-6f1a2b3c4d5e";
 const messageId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const orderId = "9d3b1f7a-1c52-4c2e-bb0f-2f5d2f3b8a10";
 const destination = (target: "message" | "order", companyId = company): NoticeDestination => ({ v: 1, companyId, messageId, target });
+const teamNoticeId = "4a1c2d3e-5f60-4718-92a3-b4c5d6e7f809";
 
 function setup(overrides: Partial<OpenNoticePorts> = {}) {
   const went: unknown[] = [];
   const ports: OpenNoticePorts = {
     findChatOfMessage: async () => ok("123@lid"),
     resolveTarget: async () => ok({ kind: "order" as const, orderId }),
+    resolveTeamOrder: async () => ok(orderId),
     confirmDiscard: async () => true,
     go: {
       chat: (chatId, noticeMessageId) => { went.push(["chat", chatId, noticeMessageId]); },
@@ -121,4 +123,24 @@ test("goes home for another company even when the caller cannot open the destina
   const inbox = createNoticeInbox();
   inbox.hold(destination("message", other));
   expect(inbox.settle({ companyId: company }, () => false)).toEqual({ kind: "home" });
+});
+
+test("a team notice opens its order", async () => {
+  const destination = parseNoticeDestination({ v: 1, companyId: company, teamNoticeId });
+  expect(destination).toEqual({ v: 1, companyId: company, teamNoticeId, target: "team" });
+  const resolveTeamOrder = jest.fn(async () => ok(orderId));
+  const { ports, went } = setup({ resolveTeamOrder });
+  expect(await openNotice(destination!, ports)).toBe("opened");
+  expect(resolveTeamOrder).toHaveBeenCalledWith(teamNoticeId);
+  expect(went).toEqual([["order", orderId]]);
+});
+
+test("a team notice with a target this app does not know opens Home, and one that cannot be resolved nothing", async () => {
+  const destination: NoticeDestination = { v: 1, companyId: company, teamNoticeId, target: "team" };
+  const unknown = setup({ resolveTeamOrder: async () => ok(null) });
+  expect(await openNotice(destination, unknown.ports)).toBe("opened");
+  expect(unknown.went).toEqual([["home"]]);
+  const offline = setup({ resolveTeamOrder: async () => err({ code: "NETWORK_ERROR", message: "offline" }) });
+  expect(await openNotice(destination, offline.ports)).toBe("failed");
+  expect(offline.went).toEqual([]);
 });

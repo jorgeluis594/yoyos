@@ -5,6 +5,7 @@ import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order"
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -13,6 +14,10 @@ import { chatPendingsResponseSchema } from "@shared/contracts/chat-pendings";
 import { createMessagePendingRoutes } from "@core/src/features/orders/presentation/message-pending-routes";
 import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
 import { orderChatAdditionsHeader } from "@shared/contracts/order-chat-additions";
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
+import { messageUndoRoutes } from "@core/src/features/orders/presentation/message-undo-routes";
+import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-review-routes";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -36,13 +41,27 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { createReadingContextLoader, orders, reportConfiguredScreenshotCases, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { createReadingContextLoader, orders, publishApplicationEvent, receptionDependencies, reportConfiguredScreenshotCases, saveChatItemChanges, voucherDependencies, chatMessageDeadLetterHandler } from "@core/src/features/orders/composition";
+import type { InvoiceRequestReading } from "@core/src/features/orders/domain/reader/readings";
+import type { Reception } from "@core/src/features/orders/domain/reception";
+import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { testVoucherReader, voucherText } from "@core/src/features/orders/domain/shipment-voucher.fixture";
+import { salesCalendarDay } from "@shared/orders-date";
+import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
+import { applicationEventBus } from "@core/src/composition/event-bus";
+import { log } from "@core/src/shared/infrastructure/logger";
+import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
+import { lockInvoiceRequestOrders, saveInvoiceRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
+import { createIssueDueDocumentHandler } from "@core/src/features/invoicing/due-document-composition";
+import { seedConnectedProfile, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { identifyProductsInImage, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import { findReceptionCandidates } from "@core/src/features/orders/infrastructure/buyer-orders-repository";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -182,7 +201,13 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7, voucherSentBeforeDays: 7 },
+    reception: receptionDependencies(),
+    voucher: voucherDependencies(),
+    findAutomaticIssueSince: orders.automaticIssue.findSince,
+    saveInvoiceRequest,
+    lockInvoiceRequestOrders,
+    mentionsInvoice,
     ...over,
   };
 }
@@ -455,7 +480,9 @@ test("a variant deleted between the reading and the item insert fails as a retry
 // ---- Pendings: the reader is faked with fixed answers; everything else is real. ----
 
 /** What the scripted stages answer for a message: the intent, the extraction and, for a named product, its resolution. */
-type Script = Readonly<{ intent: IntentReading; extraction?: readonly ExtractedRequest[]; resolutions?: readonly ProductResolution[] }>;
+type Script = Readonly<{ intent: IntentReading; extraction?: readonly ExtractedRequest[]; resolutions?: readonly ProductResolution[];
+  /** What the second reading of a reception answers; the first one's by default. */
+  secondReading?: Reception }>;
 /** A reader decides from the text of the message, which the stages receive in their input. */
 type Reader = (text: string, input: ReadingInput) => Script;
 const quote = (text: string) => ({ source: "current" as const, text });
@@ -466,14 +493,18 @@ const variantOnly = (values: Record<string, string>): Reader => (text) => ({ int
   extraction: [{ request: "R1" as RequestRef, kind: "change_variant", target: { kind: "none" }, values: valuesOf(values), quantity: null, price: null, changeVerb: null }] });
 const valuesOf = (values: Record<string, string>) => Object.values(values).map((value) => ({ attributeWords: null, valueWords: quote(value) }));
 const quantityOf = (quantity: number | null, text: string) => (quantity === null ? null : { value: quantity, mode: "set" as const, quote: quote(text) });
-const stageCall = (stage: "intent" | "extraction" | "resolution", reading: "primary" | "confirming") =>
+const stageCall = (stage: "intent" | "extraction" | "resolution" | "reception", reading: "primary" | "confirming") =>
   ({ stage, reading, provider: "fake" as const, model: "fake", promptVersion: "v1", usage: null, costUsd: null, durationMs: 1, attempts: 1 as const });
 /** Scripted stages that answer what `reader` says for the text they are given; confirming reuses the primary answer. */
 const stagesFromReader = (reader: Reader): ReaderStages => ({
   readIntent: async (input, reading) => ok({ value: reader(input.current.text, input).intent, call: stageCall("intent", reading) }),
   extractRequests: async (input, _intents, reading) => ok({ value: reader(input.current.text, input).extraction ?? [], call: stageCall("extraction", reading) }),
   chooseProducts: async (mentions, _candidates, reading) => ok({ value: (mentions[0] ? reader(mentions[0].words.text, null as never).resolutions : undefined) ?? [], call: stageCall("resolution", reading) }),
-  confirms: { intent: false, extraction: false, resolution: false },
+  confirmReception: async (input) => {
+    const script = reader(input.current.text, input);
+    return ok({ value: script.secondReading ?? script.intent.reception ?? "unsure", call: stageCall("reception", "confirming") });
+  },
+  confirms: { intent: false, extraction: false, resolution: false, reception: false },
 });
 const asReader = (reader: Reader): Partial<ApplyChatMessageDependencies> => ({ stages: stagesFromReader(reader) });
 /** Adds the product the message names; the whole text is the quote, which is always in the message. */
@@ -1142,13 +1173,14 @@ test("«quiero la chompa» adds the only product its tags reach as a plain item,
     const text = "quiero la chompa";
     const stages: ReaderStages = {
       readIntent: async (_input, reading) => ok({ value: requests("add", text), call: stageCall("intent", reading) }),
+      confirmReception: async () => ok({ value: "unsure" as const, call: stageCall("reception", "confirming") }),
       // The fake extraction maps «chompa» to the sweaters tag of the vocabulary it was shown.
       extractRequests: async (input, _intents, reading) => {
         const tag = input.tagVocabulary?.find(({ id }) => id === "aa-1-13-12");
         return ok({ value: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote("la chompa") }, values: [], quantity: null, price: null, changeVerb: null, tags: tag ? [tag.id] : [] }], call: stageCall("extraction", reading) });
       },
       chooseProducts: async (mentions, _candidates, reading) => ok({ value: mentions.map(({ request, candidateIds }) => ({ request, kind: "chosen" as const, productId: candidateIds![0]!, values: [] })), call: stageCall("resolution", reading) }),
-      confirms: { intent: false, extraction: false, resolution: false },
+      confirms: { intent: false, extraction: false, resolution: false, reception: false },
     };
     const done = await say(f, text, () => ({ intent: requests("add", text) }), { stages, saveMessageTrace: async (trace) => { traces.push(trace); return ok(null); } });
 
@@ -2848,6 +2880,44 @@ test("a reported payment is marked after an addition from a message or a choice,
   expect(await marksOf(f, orderId)).toEqual([true, true]);
 }));
 
+test("the detail, message undo and review answers carry who delivered and shipped only with the header", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  // One message to undo for each client.
+  const first = await addCapTo(f, catalog), added = await addCapTo(f, catalog);
+  const app = express();
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: f.companyId, country: "PE" }, user: { id: f.sellerId, name: "Seller" } };
+    void withTenantIsolation(f.companyId, async () => { next(); await new Promise<void>((resolve) => response.once("close", resolve)); }); });
+  app.use(express.json());
+  app.use("/api/orders", messageUndoRoutes, orderReviewRoutes, orderRoutes);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as { port: number };
+    const send = async (path: string, readsAuthors: boolean, body?: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/orders/${orderId}${path}`, { method: path === "/aggregate" || path.startsWith("/review?") ? "GET" : "POST",
+        headers: { ...readsAuthors ? { [orderFulfillmentAuthorsHeader]: "1" } : {}, ...body === undefined ? {} : { "content-type": "application/json" } },
+        ...body === undefined ? {} : { body: JSON.stringify(body) } });
+      const answer = await response.json();
+      expect(response.status, JSON.stringify(answer)).toBe(200);
+      return answer as { order?: unknown; loaded?: unknown };
+    };
+    for (const [message, readsAuthors] of [[added, false], [first, true]] as const) parseAsClient((await send(`/messages/${message.messageId}/undo`, readsAuthors)).order, readsAuthors);
+    const { loaded } = await send("/review?rows=all", true);
+    const review = { version: 1, id: randomUUID(), origin: "detail", linkAction: null, loaded, corrections: [] };
+    for (const readsAuthors of [false, true]) parseAsClient((await send("/reviews", readsAuthors, review)).order, readsAuthors);
+
+    // Delivered by the buyer's message and shipped by voucher, so the values are not null.
+    const courierId = (await seededCourier("shalom")).id;
+    const at = new Date();
+    const warehouseId = (await inTenant(f, () => prisma.warehouse.findFirstOrThrow())).id;
+    await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { deliveryStatus: "delivered", shippedAt: at, deliveredAt: at, stockDeducted: true,
+      stockDeductedAt: at, stockWarehouseId: warehouseId, deliveredMessageId: added.messageId, voucherCourierId: courierId, voucherNumber: "A1" } }));
+    const installed = await send("/aggregate", false);
+    parseAsClient(installed, false);
+    expect(await send("/aggregate", true)).toMatchObject({ deliveredBy: "buyer_message", shippedByVoucher: { courier: expect.stringMatching(/shalom/i) } });
+  } finally { server.close(); }
+}));
+
 test("the mark is sent only to a client with the header", () => withFixture(async (f) => {
   const { orderId, catalog } = await committedOrder(f, { paid: false });
   await sendReceipt(f, orderId);
@@ -2868,4 +2938,708 @@ test("the mark is sent only to a client with the header", () => withFixture(asyn
     expect(await read({ [orderChatAdditionsHeader]: "1" })).toMatchObject({ productsAddedAfterReport: true });
     expect(Object.keys(await read({})).sort()).toEqual(["amountMismatch", "receiptImageId", "reportedAt"]);
   } finally { server.close(); }
+}));
+
+// ---- Receptions: what the buyer says about having their order. ----
+
+const saying = (reception: Reception, base: Reader = noIntent, secondReading?: Reception): Reader => (text, input) => {
+  const script = base(text, input);
+  return { ...script, intent: { ...script.intent, reception }, secondReading };
+};
+const storePickup = { method: "store", recipient: { name: "Carla", phone: "+51977909427", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
+  pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } };
+/** The committed order, sent to the buyer by the seller. */
+async function sentOrder(f: Fixture) {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const seeded = await committedOrder(f);
+  await saveHomeDelivery(f, seeded.orderId, 0);
+  const shipped = await inTenant(f, () => orders.ship(seeded.orderId as OrderId, access(f)));
+  if (!shipped.success) throw new Error(shipped.error.code);
+  return seeded;
+}
+const outcomesOfApplied = (done: Awaited<ReturnType<typeof say>>) => done.applied.kind === "applied" ? done.applied.outcomes : [];
+const storedOrder = (f: Fixture, orderId: string) => inTenant(f, () => prisma.order.findFirstOrThrow({ where: { id: orderId } }));
+
+for (const closing of ["confirmation_or_payment", "dispatch"] as const) {
+  test(`«ya lo recogí, gracias» delivers a sent order with both closing settings and issues its document (${closing})`, () => withFixture(async (f) => {
+    const queue: Record<string, unknown>[] = [];
+    const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async (name, payload) => {
+      if (name === "order_document_due") queue.push(payload as Record<string, unknown>);
+      return ok(undefined);
+    });
+    try {
+      await seedConnectedProfile({ id: f.companyId, sellerId: f.sellerId } as Company);
+      const { orderId } = await sentOrder(f);
+      await setClosing(f, closing);
+      await inTenant(f, () => orders.automaticIssue.saveSince(new Date(Date.now() - 60_000)));
+
+      const done = await say(f, "ya lo recogí, gracias", saying("received"));
+
+      expect(outcomesOfApplied(done)).toContainEqual({ kind: "order_delivered", orderId });
+      expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "delivered", deliveredMessageId: done.messageId });
+      const request = () => inTenant(f, () => prisma.orderDocumentRequest.findFirstOrThrow({ where: { orderId } }));
+      // Nobody confirmed this delivery on a screen, so the request is not attended.
+      expect(await request()).toMatchObject({ state: "due", attended: false });
+      const handle = createIssueDueDocumentHandler(orders, { publish: publishApplicationEvent, recordTeamNotice });
+      for (const payload of queue) await handle(payload as never, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+      expect(await inTenant(f, () => prisma.saleDocument.count({ where: { orderId } }))).toBe(1);
+    } finally {
+      publish.mockRestore();
+      await inTenant(f, async () => {
+        await prisma.saleDocumentShare.deleteMany(); await prisma.orderDocumentRequest.deleteMany(); await prisma.taxSubmissionXml.deleteMany(); await prisma.taxSubmissionAlert.deleteMany();
+        await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany(); await prisma.teamNotice.deleteMany(); await prisma.documentSeries.deleteMany(); await prisma.fiscalProfile.deleteMany();
+      });
+    }
+  }));
+}
+
+test("two readings that disagree leave the order as it was and tell the seller", () => withFixture(async (f) => {
+  const { orderId } = await sentOrder(f);
+
+  const done = await say(f, "Sí", saying("received", noIntent, "unsure"));
+
+  expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "not_clear", told: true });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "shipped", deliveredMessageId: null });
+}));
+
+test("«ya me llegó, y quiero una gorra» delivers the order and opens a new one", () => withFixture(async (f) => {
+  const { orderId, catalog, cap } = await sentOrder(f);
+
+  const done = await say(f, "ya me llegó, y quiero una gorra", saying("received", addProduct(catalog.gorra.productId)), mentionsOf(catalog.gorra.productId));
+
+  expect(outcomeKindsOf(done).sort()).toEqual(["added", "new_order_after_closed", "order_delivered"]);
+  expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "new_order" });
+  const [first, second] = await chatOrders(f);
+  expect(first).toMatchObject({ id: orderId, deliveryStatus: "delivered" });
+  expect(second!.items.map((item) => item.variantId)).toEqual([cap]);
+}));
+
+test("a pickup without stock is not delivered and the notice names the product", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId, shirt } = await committedOrder(f, { paid: false });
+  await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { delivery: storePickup } }));
+  // A partial payment deducts no stock, so the delivery has to.
+  await pay(f, orderId, 5);
+  await inTenant(f, () => setTestStock(shirt, 0));
+
+  const done = await say(f, "ya lo recogí", saying("received"));
+
+  expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "short_stock", told: true, productId: f.productId });
+  expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "delivery_short_stock", productId: f.productId });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "pending", deliveredMessageId: null });
+  expect(await stockOf(f, shirt)).toBe(0);
+}));
+
+test("the same doubt about an order notifies once", () => withFixture(async (f) => {
+  const { orderId } = await sentOrder(f);
+
+  const first = await say(f, "me llegó roto", saying("received_with_problem"));
+  const second = await say(f, "sí, está roto", saying("received_with_problem"));
+
+  expect(outcomesOfApplied(first)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", told: true }));
+  expect(outcomesOfApplied(second)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", told: false }));
+  expect(noticeDue(second)).toBe(false);
+  expect((await storedOrder(f, orderId)).toldDoubts).toEqual(["delivery_problem"]);
+}));
+
+test("another doubt about the same order notifies again", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId } = await committedOrder(f);
+
+  const notSent = await say(f, "ya lo recibí", saying("received"));
+  await saveHomeDelivery(f, orderId, 0);
+  const shipped = await inTenant(f, () => orders.ship(orderId as OrderId, access(f)));
+  if (!shipped.success) throw new Error(shipped.error.code);
+  const unclear = await say(f, "mi hermana fue ayer", saying("unsure"));
+  const broken = await say(f, "me llegó roto", saying("received_with_problem"));
+  const again = await say(f, "sí, está roto", saying("received_with_problem"));
+
+  for (const [done, reason] of [[notSent, "not_sent"], [unclear, "not_clear"], [broken, "problem"]] as const)
+    expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason, told: true });
+  expect(broken.applied.kind === "applied" && chooseSellerNotice(broken.applied.outcomes)).toMatchObject({ kind: "delivery_unclear" });
+  expect(outcomesOfApplied(again)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "problem", told: false });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "shipped", toldDoubts: ["delivery_not_sent", "delivery_not_clear", "delivery_problem"] });
+}));
+
+test("a message nobody can tell is told as a doubt of the delivery, and as any other doubt once that was told or the order is delivered", () => withFixture(async (f) => {
+  const { orderId } = await sentOrder(f);
+  const unsure: Reader = (text, input) => ({ ...noIntent(text, input), intent: { kind: "unsure", language: "es", addresses: [] } });
+  const noticeOf = (done: Awaited<ReturnType<typeof say>>) => done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes);
+
+  const first = await say(f, "creo que lo recibió mi primo", saying("unsure", unsure));
+  const second = await say(f, "eso creo", saying("unsure", unsure));
+  const delivered = await say(f, "ya lo recogí, y eso", saying("received", unsure));
+
+  expect(outcomesOfApplied(first)).toEqual([{ kind: "delivery_doubt", orderId, reason: "not_clear", told: true }, { kind: "no_intent" }]);
+  expect(noticeOf(first)).toMatchObject({ kind: "delivery_unclear" });
+  expect(noticeOf(second)).toMatchObject({ kind: "not_applied" });
+  // What else the message may want is not known, so it is not silenced by the delivery.
+  expect(outcomeKindsOf(delivered)).toEqual(["order_delivered", "reader_doubt"]);
+  expect(noticeOf(delivered)).toMatchObject({ kind: "not_applied" });
+}));
+
+test("a delivery without stock does not hide that the rest of the message was not understood", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId, shirt } = await committedOrder(f, { paid: false });
+  await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { delivery: storePickup } }));
+  // A partial payment deducts no stock, so the delivery has to.
+  await pay(f, orderId, 5);
+  await inTenant(f, () => setTestStock(shirt, 0));
+  const unsure: Reader = (text, input) => ({ ...noIntent(text, input), intent: { kind: "unsure", language: "es", addresses: [] } });
+
+  const done = await say(f, "ya lo recogí, y eso otro también", saying("received", unsure));
+
+  expect(outcomesOfApplied(done)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", orderId, reason: "short_stock", told: true }));
+  expect(outcomeKindsOf(done)).toEqual(["delivery_doubt", "reader_doubt"]);
+  expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "not_applied" });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "pending", deliveredMessageId: null });
+}));
+
+test("only a recent delivery of the chat or its customer holds a reception back", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId } = await committedOrder(f);
+  const otherChatId = randomUUID();
+  const shiftId = randomUUID();
+  const registerId = randomUUID();
+  await inTenant(f, async () => {
+    const contactId = randomUUID();
+    await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "333@lid" } });
+    await prisma.chat.create({ data: { id: otherChatId, contactId } });
+    const branch = await prisma.branch.findFirstOrThrow();
+    await prisma.cashRegister.create({ data: { id: registerId, branchId: branch.id, createdAt: new Date() } });
+    await prisma.registerShift.create({ data: { id: shiftId, registerId, currency: "PEN", openingAmount: 0, openedAt: new Date(), openedByUserId: f.sellerId } });
+  });
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const delivered = (days: number) => ({ deliveryStatus: "delivered", deliveredAt: daysAgo(days), stockDeducted: true });
+  const original = await storedOrder(f, orderId);
+  const rows = [
+    ["an order that waits", {}, true],
+    ["delivered yesterday in this chat", delivered(1), true],
+    ["delivered yesterday in another chat of the customer", { ...delivered(1), chatId: otherChatId }, true],
+    ["delivered 8 days ago", delivered(8), false],
+    ["a counter sale", { ...delivered(1), registerShiftId: shiftId, cashierId: f.sellerId, chatId: null }, false],
+    ["a cancelled order", { cancelled: true }, false],
+  ] as const;
+  const found = async (companyId: string) => {
+    const result = await withTenantIsolation(companyId, async () => await findReceptionCandidates(f.chatId as ChatId, f.contactId as ContactId, daysAgo(7)));
+    if (!result.success) throw new Error(result.error.code);
+    return result.data.map(({ id }) => id);
+  };
+  const other = await fixture();
+  try {
+    for (const [name, data, included] of rows) {
+      await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data }));
+      expect(await found(f.companyId), name).toEqual(included ? [orderId] : []);
+      await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { chatId: original.chatId, cancelled: false, deliveryStatus: original.deliveryStatus,
+        deliveredAt: null, stockDeducted: original.stockDeducted, registerShiftId: null, cashierId: null } }));
+    }
+    expect(await found(other.companyId), "another company").toEqual([]);
+  } finally {
+    await other.cleanup();
+    await inTenant(f, async () => {
+      await prisma.order.update({ where: { id: orderId }, data: { registerShiftId: null, cashierId: null } });
+      await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany();
+    });
+  }
+}));
+
+test("a chat without an order that waits calls the same stages with the same versions as before", () => withFixture(async (f) => {
+  const inputs: ReadingInput[] = [];
+  const stages = stagesFromReader((_text, input) => { inputs.push(input); return saying("received")("", input); });
+  const confirmReception = vi.fn(stages.confirmReception);
+
+  await apply(f, await message(f, { text: "ya lo recogí" }), { stages: { ...stages, confirmReception } });
+
+  expect(inputs.length).toBeGreaterThan(0);
+  expect(inputs.every((input) => input.awaitsDelivery === undefined)).toBe(true);
+  expect(confirmReception).not.toHaveBeenCalled();
+}));
+
+test("no log of a reception carries the buyer's words or the order's identifier", () => withFixture(async (f) => {
+  const { orderId } = await sentOrder(f);
+  const spies = (["info", "warn", "error"] as const).map((level) => vi.spyOn(log, level));
+  try {
+    await say(f, "ya lo recogí, palabra-privada", saying("received"));
+
+    const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "chat_reception_decided")));
+    expect(logged).toContain("chat_reception_decided");
+    expect(logged).not.toContain("palabra-privada");
+    expect(logged).not.toContain(orderId);
+    expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls))).not.toContain("palabra-privada");
+  } finally { for (const spy of spies) spy.mockRestore(); }
+}));
+
+const asking = (invoiceRequested: InvoiceRequestReading, base: Reader = noIntent): Reader => (text, input) => {
+  const script = base(text, input);
+  return { ...script, intent: { ...script.intent, invoiceRequested } };
+};
+const switchIssuingOn = (f: Fixture) => inTenant(f, () => orders.automaticIssue.saveSince(new Date(Date.now() - 60_000)));
+const requestedInChat = async (f: Fixture) => (await inTenant(f, () => prisma.chat.findFirstOrThrow({ where: { id: f.chatId } }))).invoiceRequestedAt;
+
+test("a factura asked before the order exists stays with the order the chat creates", () => withFixture(async (f) => {
+  await switchIssuingOn(f);
+  const { gorra } = await seedCatalog(f);
+
+  await say(f, "¿me das factura?", asking("yes"));
+  const asked = await requestedInChat(f);
+  await say(f, "quiero una gorra", asking("no", addProduct(gorra.productId)), mentionsOf(gorra.productId));
+
+  expect(asked).not.toBeNull();
+  const [order] = await chatOrders(f);
+  expect(order!.invoiceRequestedAt).toEqual(asked);
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+test("a factura asked in the message that creates the order stays with it and not with the chat", () => withFixture(async (f) => {
+  await switchIssuingOn(f);
+  const { gorra } = await seedCatalog(f);
+
+  await say(f, "una gorra con factura", asking("yes", addProduct(gorra.productId)), mentionsOf(gorra.productId));
+
+  const [order] = await chatOrders(f);
+  expect(order!.invoiceRequestedAt).not.toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+test("a doubtful request for a factura counts as asked", () => withFixture(async (f) => {
+  const { orderId } = await committedOrder(f);
+  await switchIssuingOn(f);
+
+  await say(f, "necesito sustentar el gasto", asking("unsure"));
+
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+test("a cancelled or completed order takes no request, which waits in the chat", () => withFixture(async (f) => {
+  const { orderId } = await committedOrder(f);
+  await switchIssuingOn(f);
+
+  for (const closed of [{ cancelled: true, cancelledAt: new Date() }, { cancelled: false, cancelledAt: null, completedAt: new Date() }]) {
+    await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: closed }));
+    await inTenant(f, () => prisma.chat.update({ where: { id: f.chatId }, data: { invoiceRequestedAt: null } }));
+
+    await say(f, "¿me das factura?", asking("yes"));
+
+    expect((await storedOrder(f, orderId)).invoiceRequestedAt).toBeNull();
+    expect(await requestedInChat(f)).not.toBeNull();
+  }
+}));
+
+test("the order a reception completes in the same message keeps the request of that message", () => withFixture(async (f) => {
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async () => ok(undefined));
+  try {
+    const { orderId } = await sentOrder(f);
+    await switchIssuingOn(f);
+
+    await say(f, "ya lo recogí, y necesito factura", asking("yes", saying("received")));
+
+    const order = await storedOrder(f, orderId);
+    expect(order).toMatchObject({ deliveryStatus: "delivered" });
+    expect(order.completedAt).not.toBeNull();
+    expect(order.invoiceRequestedAt).not.toBeNull();
+  } finally {
+    publish.mockRestore();
+    await inTenant(f, () => prisma.orderDocumentRequest.deleteMany());
+  }
+}));
+
+test("with automatic issue off nothing about a factura is asked or written", () => withFixture(async (f) => {
+  const { orderId } = await committedOrder(f);
+  const inputs: ReadingInput[] = [];
+
+  await say(f, "¿me das factura?", asking("yes"), { stages: stagesFromReader((text, input) => { inputs.push(input); return asking("yes")(text, input); }) });
+
+  expect(inputs.length).toBeGreaterThan(0);
+  expect(inputs.every((input) => input.asksInvoice === undefined)).toBe(true);
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+/** Runs `work` on a sent and paid order that a message has just completed, so its document is due and no one has issued it yet. */
+async function withDueDocument(f: Fixture, work: (due: Awaited<ReturnType<typeof sentOrder>> & Readonly<{ issue: () => Promise<void> }>) => Promise<void>) {
+  const queue: Record<string, unknown>[] = [];
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async (name, payload) => {
+    if (name === "order_document_due") queue.push(payload as Record<string, unknown>);
+    return ok(undefined);
+  });
+  try {
+    await seedConnectedProfile({ id: f.companyId, sellerId: f.sellerId } as Company);
+    const seeded = await sentOrder(f);
+    await switchIssuingOn(f);
+    await say(f, "ya lo recogí, gracias", saying("received"));
+    const handle = createIssueDueDocumentHandler(orders, { publish: publishApplicationEvent, recordTeamNotice });
+    await work({ ...seeded, issue: async () => {
+      for (const payload of queue) await handle(payload as never, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+    } });
+  } finally {
+    publish.mockRestore();
+    await inTenant(f, async () => {
+      await prisma.saleDocumentShare.deleteMany(); await prisma.orderDocumentRequest.deleteMany(); await prisma.taxSubmissionXml.deleteMany(); await prisma.taxSubmissionAlert.deleteMany();
+      await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany(); await prisma.teamNotice.deleteMany(); await prisma.documentSeries.deleteMany(); await prisma.fiscalProfile.deleteMany();
+    });
+  }
+}
+
+test("a completed order whose document is still due keeps the request, and the next order does not inherit it", () => withFixture((f) => withDueDocument(f, async ({ orderId, catalog }) => {
+  expect((await storedOrder(f, orderId)).completedAt).not.toBeNull();
+
+  await say(f, "necesito factura", asking("yes"));
+  await say(f, "quiero una gorra", asking("no", addProduct(catalog.gorra.productId)), mentionsOf(catalog.gorra.productId));
+
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+  const [, next] = await chatOrders(f);
+  expect(next!.invoiceRequestedAt).toBeNull();
+})));
+
+test("a factura asked while the boleta is being retried ends without a boleta", () => withFixture((f) => withDueDocument(f, async ({ orderId, issue }) => {
+  await say(f, "necesito factura", asking("yes"));
+
+  await issue();
+
+  expect(await inTenant(f, () => prisma.saleDocument.count({ where: { orderId } }))).toBe(0);
+  expect(await inTenant(f, () => prisma.orderDocumentRequest.findFirstOrThrow({ where: { orderId } }))).toMatchObject({ reason: "business_data_missing" });
+})));
+
+test("a request for a factura waits for the issue that holds the order, without a deadlock", () => withFixture(async (f) => {
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async () => ok(undefined));
+  try {
+    const { orderId, catalog } = await sentOrder(f);
+    await switchIssuingOn(f);
+    let locked!: () => void;
+    const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    // The locks of an issue: the order first, the setting at the end.
+    const issue = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
+      await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId}::uuid`, () => ok(null));
+      locked();
+      await released;
+      return orders.automaticIssue.lockSetting();
+    }));
+    await hasLock;
+
+    const run = say(f, "quiero una gorra con factura", asking("yes", addProduct(catalog.gorra.productId)), mentionsOf(catalog.gorra.productId));
+    let blocked = false;
+    for (let attempt = 0; attempt < 100 && !blocked; attempt++) { // wait until the message waits for the held order
+      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%"Order"%'`);
+      blocked = waiting!.n > 0;
+      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(blocked).toBe(true);
+    release();
+    const [setting, done] = await Promise.all([issue, run]);
+
+    expect(setting.success).toBe(true);
+    expect(outcomeKindsOf(done)).toContain("added");
+    const [first, second] = await chatOrders(f);
+    expect(first!.invoiceRequestedAt).not.toBeNull();
+    expect(second!.invoiceRequestedAt).not.toBeNull();
+  } finally {
+    publish.mockRestore();
+    await inTenant(f, () => prisma.orderDocumentRequest.deleteMany());
+  }
+}));
+
+test("a factura asked in the caption of a doubtful photo stays with the order", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await switchIssuingOn(f);
+  const photoId = await message(f, { codes: [] });
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: photoId }, data: { caption: "quiero este, con factura a mi empresa" } }));
+
+  const done = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], search: emptyPhotoSearch("between") }) });
+
+  expect(done.success).toBe(true);
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
+}));
+
+// ---- Vouchers: the photo the seller sends of the package they left with a courier. ----
+
+/** The chat's order waiting to be sent to an agency of the courier of the test reader, and what its photos say. */
+async function voucherScene(f: Fixture, options: { paid?: boolean; shirtStock?: number } = {}) {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId, shirt, catalog } = await committedOrder(f, options);
+  const companyCourierId = randomUUID();
+  const location = { country: "PE", districtCode: "130101", district: "Trujillo", province: "Trujillo", department: "La Libertad" };
+  const courier = await seededCourier(testVoucherReader.courierCode as "shalom");
+  const agencyName = `Trujillo Centro ${randomUUID()}`;
+  const agencyId = await insertAgency({ courierId: courier.id, name: agencyName, districtCode: "130101" });
+  await inTenant(f, async () => {
+    await prisma.companyDeliverySettings.create({ data: { companyId: f.companyId, version: 1, homeEnabled: false, agencyEnabled: true, storeEnabled: false } });
+    await prisma.companyCourier.create({ data: { id: companyCourierId, courierId: courier.id, enabled: true } });
+  });
+  const delivery = (document = "12345678") => ({ method: "agency", recipient: { name: "Carla Rojas", phone: "+51977909427", identity: { kind: "document", documentType: "national_id", document } },
+    destination: location, courier: { id: companyCourierId, name: courier.name }, agency: { id: agencyId, name: agencyName, address: "Av. Perú 1", location },
+    pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null }, recordedBy: { kind: "buyer" } });
+  await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { delivery: delivery() } }));
+
+  const texts = new Map<string, string>();
+  const reads: string[] = [];
+  const readings: { -readonly [Key in keyof ApplyChatMessageDependencies["voucher"]]?: ApplyChatMessageDependencies["voucher"][Key] } = {};
+  const voucher = (): ApplyChatMessageDependencies["voucher"] => ({ ...voucherDependencies(), findVoucherReaders: async () => ok([testVoucherReader]),
+    readImage: async (imageId) => { reads.push(imageId); return ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }); },
+    readImageText: async (bytes) => ok(texts.get(new TextDecoder().decode(bytes)) ?? ""), ...readings });
+  const photo = async (text: string, direction: "incoming" | "outgoing" = "outgoing") => {
+    const id = await message(f, { codes: [] });
+    const { imageId } = await inTenant(f, () => prisma.chatMessage.update({ where: { id }, data: { direction, source: direction === "outgoing" ? "seller" : "contact" } }));
+    texts.set(imageId!, text);
+    return id;
+  };
+  const send = async (text: string, direction: "incoming" | "outgoing" = "outgoing") => {
+    const messageId = await photo(text, direction);
+    const result = await apply(f, messageId, { voucher: voucher() });
+    if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+    return { messageId, applied: result.data };
+  };
+  const today = salesCalendarDay(new Date());
+  const text = (patch: Parameters<typeof voucherText>[0] = {}) => voucherText({ date: today, agency: agencyName, ...patch });
+  const cleanup = async () => {
+    await inTenant(f, async () => { await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); });
+    await deleteAgencies([agencyId]);
+  };
+  return { orderId, shirt, catalog, courier, delivery, photo, send, text, voucher, readings, reads, cleanup };
+}
+type Scene = Awaited<ReturnType<typeof voucherScene>>;
+const withScene = (work: (f: Fixture, scene: Scene) => Promise<void>, options?: Parameters<typeof voucherScene>[1]) => withFixture(async (f) => {
+  const scene = await voucherScene(f, options);
+  try { await work(f, scene); } finally { await scene.cleanup(); }
+});
+const voucherOutcomes = (done: Awaited<ReturnType<Scene["send"]>>) => done.applied.kind === "voucher" ? done.applied.outcomes : [done.applied.kind];
+const voucherNotice = (done: Awaited<ReturnType<Scene["send"]>>) => done.applied.kind === "voucher" && done.applied.noticeDue;
+
+test("the seller's voucher ships its order and the buyer's does nothing", () => withScene(async (f, scene) => {
+  const ofBuyer = await scene.send(scene.text(), "incoming");
+  expect(ofBuyer.applied.kind).toBe("applied");
+  expect(await storedOrder(f, scene.orderId)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+
+  const product = await scene.send("Polo básico S/ 45.00");
+  expect(voucherOutcomes(product)).toEqual([{ kind: "no_voucher" }]);
+  expect(voucherNotice(product)).toBe(false);
+
+  const done = await scene.send(scene.text());
+  expect(voucherOutcomes(done)).toEqual([{ kind: "order_shipped", orderId: scene.orderId }]);
+  expect(voucherNotice(done)).toBe(false);
+  expect(await storedOrder(f, scene.orderId)).toMatchObject({ deliveryStatus: "shipped", voucherNumber: "1001", voucherCourierId: scene.courier.id });
+  expect((await orderOfDb(f, scene.orderId)).shipmentVoucher).toEqual({ courierName: scene.courier.name });
+  // The same message again changes nothing.
+  expect(await apply(f, done.messageId, { voucher: scene.voucher() })).toMatchObject({ success: true, data: { kind: "already_processed" } });
+}));
+
+test("a chat without an order that waits for that courier does not download the photo", () => withScene(async (f, scene) => {
+  await inTenant(f, () => prisma.order.update({ where: { id: scene.orderId }, data: { delivery: storePickup } }));
+  const done = await scene.send(scene.text());
+  expect(done.applied).toEqual({ kind: "skipped", reason: "outgoing_message" });
+  expect(scene.reads).toEqual([]);
+}));
+
+test("the same voucher ships one order", () => withScene(async (f, scene) => {
+  await scene.send(scene.text());
+  // Another order of the buyer, which starts waiting once the first left.
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const second = (await chatOrders(f)).find(({ id }) => id !== scene.orderId)!;
+  await pay(f, second.id, 10);
+  await inTenant(f, () => prisma.order.update({ where: { id: second.id }, data: { delivery: scene.delivery() } }));
+
+  const again = await scene.send(scene.text());
+
+  expect(voucherOutcomes(again)).toEqual([{ kind: "voucher_nothing" }]);
+  expect(await storedOrder(f, second.id)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+}));
+
+test("an order of the buyer in another chat, with the same document, leaves the voucher in doubt", () => withScene(async (f, scene) => {
+  // The chat's order moves to a chat of another of the buyer's phones, and this one gets a new order.
+  await inTenant(f, async () => {
+    const contact = await prisma.contact.create({ data: { id: randomUUID(), whatsappAccountId: "333@lid", whatsappLid: "444@lid" } });
+    const chat = await prisma.chat.create({ data: { id: randomUUID(), contactId: contact.id } });
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: chat.id } });
+  });
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const [waiting] = await chatOrders(f);
+  await inTenant(f, () => prisma.order.update({ where: { id: waiting!.id }, data: { delivery: scene.delivery() } }));
+
+  const done = await scene.send(scene.text());
+
+  expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: waiting!.id, reason: "several", courier: scene.courier.name, told: true }]);
+  expect(await storedOrder(f, waiting!.id)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+  expect(done.applied.kind === "voucher" && chooseSellerNotice(done.applied.outcomes)).toEqual({ kind: "voucher_unclear", orderId: waiting!.id, courier: scene.courier.name });
+  // Told once: the same reason about the same order is silent, and does not take the place of a reception's doubt.
+  const again = await scene.send(scene.text({ number: "1002" }));
+  expect(voucherNotice(again)).toBe(false);
+  expect((await storedOrder(f, waiting!.id)).toldDoubts).toEqual(["voucher_several"]);
+}));
+
+test("a voucher of an order without a confirmed payment is not marked and says so", () => withScene(async (f, scene) => {
+  const done = await scene.send(scene.text());
+  expect(voucherOutcomes(done)).toMatchObject([{ kind: "shipment_doubt", orderId: scene.orderId, reason: "unpaid", told: true }]);
+  expect(await storedOrder(f, scene.orderId)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+}, { paid: false }));
+
+test("a voucher of an order without stock is not marked and names the product", () => withScene(async (f, scene) => {
+  // A partial payment deducts no stock, so the shipment has to.
+  await pay(f, scene.orderId, 5);
+  await inTenant(f, () => setTestStock(scene.shirt, 0));
+
+  const done = await scene.send(scene.text());
+
+  expect(voucherOutcomes(done)).toMatchObject([{ kind: "shipment_doubt", reason: "short_stock", productId: f.productId }]);
+  expect(await storedOrder(f, scene.orderId)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+  expect(await stockOf(f, scene.shirt)).toBe(0);
+}, { paid: false }));
+
+test("a photo whose reading times out is tried once, without a notice, and the buyer's next message is read", () => withScene(async (f, scene) => {
+  const readImageText = vi.fn(async () => err({ code: "IMAGE_TEXT_TIMEOUT" as const, message: "slow" }));
+  scene.readings.readImageText = readImageText;
+
+  const done = await scene.send(scene.text());
+
+  expect(voucherOutcomes(done)).toEqual([{ kind: "voucher_not_read" }]);
+  expect(voucherNotice(done)).toBe(false);
+  expect(readImageText).toHaveBeenCalledTimes(1);
+  expect((await say(f, "gracias", noIntent)).applied.kind).toBe("applied");
+}));
+
+test("a photo that could not be brought, or whose message runs out of retries, is not read and notifies nothing", () => withScene(async (f, scene) => {
+  const lost = await scene.photo(scene.text());
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: lost }, data: { imageId: null, photoState: "unavailable" } }));
+  expect(await apply(f, lost, { voucher: scene.voucher() })).toMatchObject({ success: true, data: { outcomes: [{ kind: "voucher_not_read" }], noticeDue: false } });
+
+  const failing = await scene.photo(scene.text());
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async () => ok(undefined));
+  try {
+    await chatMessageDeadLetterHandler({ companyId: f.companyId, chatId: f.chatId, messageId: failing } as never, { eventId: randomUUID(), occurredAt: new Date().toISOString() },
+      { signal: new AbortController().signal, attempt: 1 });
+    expect(publish).not.toHaveBeenCalled();
+  } finally { publish.mockRestore(); }
+  expect(await inTenant(f, () => prisma.chatMessageOutcome.findFirstOrThrow({ where: { messageId: failing } }))).toMatchObject({ outcomes: [{ kind: "voucher_not_read" }] });
+}));
+
+test("no log of a voucher carries its text or its number", () => withScene(async (_f, scene) => {
+  const written: unknown[] = [];
+  const spies = (["debug", "info", "warn", "error"] as const).map((level) => vi.spyOn(log, level).mockImplementation((...args: unknown[]) => { written.push(args); }));
+  try {
+    await scene.send(scene.text({ number: "99887766" }));
+    await scene.send(scene.text({ number: "55443322", document: "87654321" }));
+  } finally { spies.forEach((spy) => spy.mockRestore()); }
+  const logged = JSON.stringify(written);
+  expect(logged).toContain("chat_voucher_decided");
+  for (const secret of ["99887766", "55443322", "12345678", "87654321", "Carla", "Trujillo", "TEST-VOUCHER"]) expect(logged).not.toContain(secret);
+}));
+
+test("an in-store sale of the buyer does not hold a voucher back", () => withScene(async (f, scene) => {
+  const registerId = randomUUID();
+  const shiftId = randomUUID();
+  await inTenant(f, async () => {
+    const branch = await prisma.branch.findFirstOrThrow();
+    await prisma.cashRegister.create({ data: { id: registerId, branchId: branch.id, createdAt: new Date() } });
+    await prisma.registerShift.create({ data: { id: shiftId, registerId, currency: "PEN", openingAmount: 0, openedAt: new Date(), openedByUserId: f.sellerId } });
+    // The buyer's first order becomes a sale at the counter today: handed over there, without a chat or a delivery.
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: null, delivery: Prisma.DbNull, deliveryStatus: "delivered", deliveredAt: new Date(), completedAt: new Date(),
+      stockDeducted: true, registerShiftId: shiftId, cashierId: f.sellerId } });
+  });
+  try {
+    await apply(f, await message(f, { shows: scene.shirt }));
+    const [waiting] = await chatOrders(f);
+    await pay(f, waiting!.id, 10);
+    await inTenant(f, () => prisma.order.update({ where: { id: waiting!.id }, data: { delivery: scene.delivery() } }));
+
+    const ofAnother = await scene.send(scene.text({ number: "1002", document: "99999999" }));
+    expect(voucherOutcomes(ofAnother)).toEqual([{ kind: "shipment_doubt", orderId: waiting!.id, reason: "no_match", courier: scene.courier.name, told: true }]);
+    expect(voucherNotice(ofAnother)).toBe(true);
+    const ofTheOrder = await scene.send(scene.text());
+    expect(voucherOutcomes(ofTheOrder)).toEqual([{ kind: "order_shipped", orderId: waiting!.id }]);
+  } finally {
+    await inTenant(f, async () => {
+      await prisma.order.update({ where: { id: scene.orderId }, data: { registerShiftId: null, cashierId: null } });
+      await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany();
+    });
+  }
+}));
+
+test("two chats that use the same voucher number at once ship one order and leave the other's stock whole", () => withScene(async (f, scene) => {
+  // The chat's order moves to another contact's chat, without the customer they would share, and this chat gets a new one.
+  const otherChatId = randomUUID();
+  await inTenant(f, async () => {
+    const contact = await prisma.contact.create({ data: { id: randomUUID(), whatsappAccountId: "333@lid", whatsappLid: "444@lid" } });
+    await prisma.chat.create({ data: { id: otherChatId, contactId: contact.id } });
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: otherChatId, customerId: null } });
+  });
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const [own] = await chatOrders(f);
+  await inTenant(f, () => prisma.order.update({ where: { id: own!.id }, data: { delivery: scene.delivery("87654321") } }));
+  // A partial payment deducts no stock, so each shipment has to.
+  await pay(f, scene.orderId, 5);
+  await pay(f, own!.id, 5);
+  const before = await stockOf(f, scene.shirt);
+
+  // Both read that the number is free before either marks its order.
+  const real = voucherDependencies().isVoucherNumberUsed;
+  let arrived = 0;
+  let open = () => {};
+  const both = new Promise<void>((resolve) => { open = resolve; });
+  scene.readings.isVoucherNumberUsed = async (courierId, number) => {
+    const used = await real(courierId, number);
+    if (++arrived === 2) open();
+    // A message that never gets here must fail by saying so, not by running out of the test's time.
+    await Promise.race([both, pause(3_000, undefined, { ref: false }).then(() => { throw new Error("Only one message reached the number check"); })]);
+    return used;
+  };
+  const first = await scene.photo(scene.text());
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: first }, data: { chatId: otherChatId } }));
+  const second = await scene.photo(scene.text({ document: "87654321" }));
+
+  const results = await Promise.all([first, second].map((id) => apply(f, id, { voucher: scene.voucher() })));
+
+  const kinds = results.map((result) => (result.success && result.data.kind === "voucher" ? result.data.outcomes[0]!.kind : kind(result)));
+  expect([...kinds].sort()).toEqual(["order_shipped", "voucher_nothing"]);
+  const stored = await Promise.all([scene.orderId, own!.id].map((id) => storedOrder(f, id)));
+  expect(stored.map(({ deliveryStatus, voucherNumber }) => [deliveryStatus, voucherNumber]).sort()).toEqual([["pending", null], ["shipped", "1001"]]);
+  expect(await stockOf(f, scene.shirt)).toBe(before - 1);
+}, { paid: false }));
+
+test("an order of another chat with its document written with spaces still leaves the voucher in doubt", () => withScene(async (f, scene) => {
+  // Another contact's chat and no shared customer: only the document says the two orders are of the same person.
+  await inTenant(f, async () => {
+    const contact = await prisma.contact.create({ data: { id: randomUUID(), whatsappAccountId: "333@lid", whatsappLid: "444@lid" } });
+    const chat = await prisma.chat.create({ data: { id: randomUUID(), contactId: contact.id } });
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: chat.id, customerId: null, delivery: scene.delivery("12 345-678") } });
+  });
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const [own] = await chatOrders(f);
+  await pay(f, own!.id, 10);
+  await inTenant(f, () => prisma.order.update({ where: { id: own!.id }, data: { delivery: scene.delivery() } }));
+
+  const done = await scene.send(scene.text());
+
+  expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: own!.id, reason: "several", courier: scene.courier.name, told: true }]);
+  expect(await storedOrder(f, own!.id)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+}));
+
+test("an agency name that two agencies share still contradicts an order for another agency", () => withScene(async (f, scene) => {
+  const name = `Lima Norte ${randomUUID()}`;
+  const twins = [await insertAgency({ courierId: scene.courier.id, name, districtCode: "150117" }),
+    await insertAgency({ courierId: scene.courier.id, name, districtCode: "150117", enabled: false })];
+  try {
+    const done = await scene.send(scene.text({ agency: name }));
+    expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: scene.orderId, reason: "no_match", courier: scene.courier.name, told: true }]);
+    expect(await storedOrder(f, scene.orderId)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+  } finally { await deleteAgencies(twins); }
+}));
+
+test("with no courier's reader, the seller's photo is not downloaded nor read and nothing changes", () => withScene(async (f, scene) => {
+  const readImage = vi.fn(voucherDependencies().readImage);
+  const readImageText = vi.fn(voucherDependencies().readImageText);
+  const before = await storedOrder(f, scene.orderId);
+  const messageId = await scene.photo(scene.text());
+
+  // The production composition: the company's country has no reader yet.
+  const result = await apply(f, messageId, { voucher: { ...voucherDependencies(), readImage, readImageText } });
+
+  expect(result).toEqual({ success: true, data: { kind: "skipped", reason: "outgoing_message" } });
+  expect(readImage).not.toHaveBeenCalled();
+  expect(readImageText).not.toHaveBeenCalled();
+  expect(await inTenant(f, () => prisma.chatMessageOutcome.count({ where: { messageId } }))).toBe(0);
+  expect(await inTenant(f, () => prisma.teamNotice.count())).toBe(0);
+  expect(await storedOrder(f, scene.orderId)).toEqual(before);
 }));

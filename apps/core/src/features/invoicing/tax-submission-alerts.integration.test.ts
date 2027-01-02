@@ -23,9 +23,9 @@ const { saleDocumentRepository } = await import("@core/src/features/invoicing/in
 const { prisma, withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
 const { runTaxSubmissionChecks } = await import("@core/src/features/invoicing/sale-document-composition");
 const { runTaxSubmissionAlerts } = await import("@core/src/features/invoicing/tax-document-problems-composition");
-const { orders } = await import("@core/src/features/orders/composition");
+const { orders, publishApplicationEvent } = await import("@core/src/features/orders/composition");
 const { createSendTaxSubmissionHandler } = await import("@core/src/features/invoicing/tax-submission-composition");
-const sendHandler = createSendTaxSubmissionHandler(orders);
+const sendHandler = createSendTaxSubmissionHandler(orders, publishApplicationEvent);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Alert tests require administrative test credentials");

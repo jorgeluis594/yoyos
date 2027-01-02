@@ -129,6 +129,8 @@ test("registers the submission checks every minute only when invoicing is on", (
   expect(off.map((job) => job.name)).not.toContain("check-tax-submissions");
   expect(off.map((job) => job.name)).not.toContain("send-tax-submission-alerts");
   expect(off).toHaveLength(on.length - 2);
+  // A due document request ends with its reason even with invoicing off.
+  expect(off).toContainEqual(expect.objectContaining({ name: "recover-due-documents", cron: "* * * * *" }));
 });
 
 test("the daily social account import run is registered only through the worker's jobs, at the configured cron in Lima", async () => {

@@ -5,6 +5,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { FiscalProfileView, InvalidFiscalProfile, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { taxDocumentKinds, type Series } from "@core/src/features/invoicing/domain/sale-document";
+import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 
 const persistenceFailure = (event: string, companyId: string, cause: unknown): Result<never, PersistenceUnavailable> => {
@@ -95,5 +96,18 @@ export async function saveFiscalProfile(profile: ValidFiscalProfile, savedBy: Re
     return ok(null);
   } catch (cause) {
     return persistenceFailure("save", companyId, cause);
+  }
+}
+
+/** The company's country, which picks the rules of a document issued without a session. */
+export async function findCompanyCountry(): Promise<Result<string | null, PersistenceUnavailable>> {
+  const companyId = getCompanyId();
+  try {
+    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { country: true } });
+    return ok(company?.country ?? null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_company_country", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_company_country");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the company" });
   }
 }

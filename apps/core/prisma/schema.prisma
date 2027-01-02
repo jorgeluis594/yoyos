@@ -171,6 +171,8 @@ enum OrderClosing {
 model Company {
   nextOrderNumber            BigInt                      @default(1001)
   orderClosing               OrderClosing                @default(confirmation_or_payment)
+  /// Since when a delivered and fully paid order issues its boleta or factura by itself; null while off.
+  automaticIssueSince        DateTime?                   @db.Timestamptz(3)
   catalogPublished           Boolean                     @default(false)
   catalogSubdomain           String?                     @unique
   id                         String                      @id @db.Uuid
@@ -260,6 +262,9 @@ model Company {
   automaticReplySettings     AutomaticReplySettings?
   replyTurns                 ReplyTurn[]
   buyerReplies               BuyerReply[]
+  teamNotices                TeamNotice[]
+  documentRequests           OrderDocumentRequest[]
+  saleDocumentShares         SaleDocumentShare[]
 }
 
 model DeliveryZone {
@@ -379,6 +384,8 @@ model Courier {
   companies CompanyCourier[]
   agencies  DeliveryAgency[]
   options   DeliveryOption[]
+  /// Orders its vouchers marked as sent.
+  voucherOrders Order[]
 }
 
 model DeliveryOption {
@@ -969,6 +976,8 @@ model Chat {
   createdAt       DateTime      @default(now())
   /// The send time of the contact's earliest incoming message (never later than its stored time); null until the contact writes. Kept by `chats` in the message transaction and never part of a unique constraint.
   firstIncomingAt DateTime?     @db.Timestamptz(3)
+  /// A factura asked before the chat had an order: the next order takes it and clears it.
+  invoiceRequestedAt DateTime?  @db.Timestamptz(3)
   messages        ChatMessage[]
   orders          Order[]
   pendings        ChatPendings?
@@ -1025,6 +1034,7 @@ model ChatMessage {
   pendingResolutions   PendingResolution[]
   replyTurn             ReplyTurn?
   buyerReply            BuyerReply?
+  teamNotices           TeamNotice[]
 
   @@unique([companyId, id])
   @@unique([companyId, chatId, whatsappMessageId])
@@ -1095,11 +1105,23 @@ model Order {
   taxSubmissionLock     Json?
   /// The buyer's billing data, the prefill of the order's boleta or factura: { documentType, number, name, address }.
   billing               Json?
+  /// When the chat asked for a factura; the automatic issue then never gives a boleta in its place.
+  invoiceRequestedAt    DateTime?         @db.Timestamptz(3)
+  /// The buyer's message that marked the order delivered; no foreign key, it only says who marked it.
+  deliveredMessageId    String?           @db.Uuid
+  /// What the seller was already told the chat left in doubt about the order; each is told once.
+  toldDoubts            String[]          @default([])
+  /// The courier and number of the voucher that marked the order as sent; only the reader fills them, both or neither (CHECK).
+  voucherCourierId      String?           @db.Uuid
+  voucherCourier        Courier?          @relation(fields: [voucherCourierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  voucherNumber         String?           @db.VarChar(40)
   saleDocuments         SaleDocument[]
 
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
   buyerReplies          BuyerReply[]
+  teamNotices           TeamNotice[]
+  documentRequest       OrderDocumentRequest?
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1111,6 +1133,8 @@ model Order {
   // Built in SQL as (companyId, registerShiftId) WHERE registerShiftId IS NOT NULL (migration add_order_register_shift_index); Prisma cannot declare the WHERE, so it is a plain index here.
   @@index([companyId, registerShiftId])
   @@index([companyId, branchId, createdAt(sort: Desc), id])
+  // Built in SQL as a partial index WHERE voucherNumber IS NOT NULL (migration add_order_voucher_unique_index).
+  @@unique([companyId, voucherCourierId, voucherNumber])
 }
 
 model Payment {
@@ -1763,6 +1787,7 @@ model SaleDocument {
   /// "own" (drawn by Yoyos) or "provider" (documents issued before the own PDF: the provider's link).
   pdfSource     String
   taxSubmission TaxSubmission?
+  share         SaleDocumentShare?
 
   @@unique([companyId, id])
   @@unique([companyId, series, number])
@@ -2234,4 +2259,60 @@ model BuyerReply {
   @@unique([companyId, externalMessageId])
   @@index([companyId, chatId, createdAt])
   @@index([companyId, orderId])
+}
+
+/// A notice to the team that does not belong to one buyer message. `dedupeKey` makes it one.
+model TeamNotice {
+  companyId String       @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company      @relation(fields: [companyId], references: [id])
+  id        String       @id @db.Uuid
+  kind      String       @db.VarChar(40)
+  data      Json
+  orderId   String?      @db.Uuid
+  order     Order?       @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  messageId String?      @db.Uuid
+  message   ChatMessage? @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  dedupeKey String       @db.VarChar(120)
+  sentAt    DateTime?    @db.Timestamptz(3)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, dedupeKey])
+  @@index([companyId, orderId])
+  @@index([companyId, messageId])
+  // Two partial indexes on `createdAt` of the unsent live in the SQL migration.
+}
+
+/// An order delivered while automatic issue was on: it asks for its boleta or factura. Owned by orders. Its `id` is the id of the
+/// `SaleDocument` Yoyos issues for it.
+model OrderDocumentRequest {
+  id            String    @id @db.Uuid
+  companyId     String    @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company       Company   @relation(fields: [companyId], references: [id])
+  orderId       String    @db.Uuid
+  order         Order     @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// waiting | due | issued | not_issued | skipped
+  state         String    @db.VarChar(20)
+  reason        String?   @db.VarChar(40)
+  kind          String?   @db.VarChar(20)
+  attended      Boolean
+  dueAt         DateTime? @db.Timestamptz(3)
+  firstFailedAt DateTime? @db.Timestamptz(3)
+  settledAt     DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, orderId])
+  // Two partial indexes of the due requests live in the SQL migration.
+}
+
+/// The public link of a document Yoyos issued: its id is the credential of `/documents/:shareId`.
+model SaleDocumentShare {
+  id             String       @id @db.Uuid
+  companyId      String       @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company        Company      @relation(fields: [companyId], references: [id])
+  saleDocumentId String       @db.Uuid
+  saleDocument   SaleDocument @relation(fields: [companyId, saleDocumentId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  handedOverAt   DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, saleDocumentId])
 }

@@ -19,7 +19,8 @@ export const orderSavedTextsEs = {
   delivery: {
     edit: "Editar", done: "Listo", cancel: "Cancelar", modality: "Modalidad", address: "Dirección", instructions: "Indicaciones", receives: "Recibe",
     internalCost: "Costo interno", agency: "Agencia", dispatch: "Despacho", dispatchArrival: "{{day}} · llega aprox. {{arrival}}", pickupPoint: "Punto de recojo", undefined: "Entrega por definir", inStore: "Entregado en tienda", leavesFrom: "Sale del almacén {{warehouse}}", deductedFrom: "Stock descontado del almacén {{warehouse}}",
-    method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" }, shippedOn: "Enviado el {{date}}.",
+    method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" }, shippedOn: "Enviado el {{date}}.", shippedByVoucher: "Enviado el {{date}} · por el voucher de {{courier}}.",
+    deliveredByMessage: "Entregado el {{date}} · por un mensaje del cliente.", deliveredToByMessage: "Entregado a <b>{{name}}</b> el {{date}} · por un mensaje del cliente.",
     needsPayment: { ship: "Se puede enviar cuando haya un pago confirmado.", deliver: "Se puede entregar cuando haya un pago confirmado." },
   },
   customer: {
@@ -57,7 +58,8 @@ export const orderSavedTextsPt = {
   delivery: {
     edit: "Editar", done: "Pronto", cancel: "Cancelar", modality: "Modalidade", address: "Endereço", instructions: "Instruções", receives: "Recebe",
     internalCost: "Custo interno", agency: "Agência", dispatch: "Despacho", dispatchArrival: "{{day}} · chega aprox. {{arrival}}", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir", inStore: "Entregue na loja", leavesFrom: "Sai do depósito {{warehouse}}", deductedFrom: "Estoque descontado do depósito {{warehouse}}",
-    method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" }, shippedOn: "Enviado em {{date}}.",
+    method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" }, shippedOn: "Enviado em {{date}}.", shippedByVoucher: "Enviado em {{date}} · pelo voucher da {{courier}}.",
+    deliveredByMessage: "Entregue em {{date}} · por uma mensagem do cliente.", deliveredToByMessage: "Entregue a <b>{{name}}</b> em {{date}} · por uma mensagem do cliente.",
     needsPayment: { ship: "Pode ser enviado quando houver um pagamento confirmado.", deliver: "Pode ser entregue quando houver um pagamento confirmado." },
   },
   customer: {

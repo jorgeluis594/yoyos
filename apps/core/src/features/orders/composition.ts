@@ -175,18 +175,27 @@ import type { ChatPendings } from "@core/src/features/orders/domain/chat-pending
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
+import { findAvailablePublicImage, readImageBytes, readImageText, resolvePublicImages } from "@core/src/shared/images";
 import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
 import { readSaleCatalog, readSaleVariantPrices } from "@core/src/features/orders/application/read-sale-prices";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { countOrdersByDiscount, type DiscountUsageInput } from "@core/src/features/orders/application/count-orders-by-discount";
 import { readDiscountUsage } from "@core/src/features/orders/infrastructure/discount-usage-repository";
-import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
+import { orderForSaleDocumentOf, orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 import { findDocumentClosedOrderIds, findOrderClosing, saveOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { addToldDoubt, findCompanyCourierCodes, findCourierAgencies, findCouriers, findOrdersAwaitingDelivery, findOrdersAwaitingVoucher, findReceptionCandidates, findVoucherCandidates, isVoucherNumberUsed, saveDeliveredMessage, saveShipmentVoucher } from "@core/src/features/orders/infrastructure/buyer-orders-repository";
+import type { ShipmentVoucherDependencies } from "@core/src/features/orders/application/read-shipment-voucher";
+import { peruVoucherReaders } from "@core/src/features/orders/infrastructure/countries/peru/voucher-readers";
+import type { CourierVoucherReader } from "@core/src/features/orders/domain/shipment-voucher";
+import type { ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
+import { noteFulfillment, type NoteFulfillmentDependencies } from "@core/src/features/orders/application/note-fulfillment";
+import { findAutomaticIssueSince, lockAutomaticIssueSetting, saveAutomaticIssueSince } from "@core/src/features/orders/infrastructure/automatic-issue-setting-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
+import { saveInvoiceRequest, lockInvoiceRequestOrders, deferDocumentRequest, findDocumentRequest, findInvoiceRequestedAt, insertDocumentRequest, isInStoreOrder, listCompaniesWithDueDocuments, listDueDocumentOrderIds, lockDocumentRequest, markDocumentRequestDue, settleDocumentRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
 import { changeOrderClosing, getOrderClosing, type OrderClosingAccess } from "@core/src/features/orders/application/order-closing";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 
@@ -202,6 +211,23 @@ async function orderTransaction<T, E extends AppError>(callback: () => Promise<R
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to complete order transaction" });
   }
 }
+
+const noteFulfillmentDependencies: NoteFulfillmentDependencies = { findAutomaticIssueSince, isInStore: isInStoreOrder, insertDocumentRequest, markDocumentRequestDue,
+  publishDocumentDue: (payload) => applicationEventBus().publishEvent("order_document_due", payload), afterCommit: afterTransactionCommit, log, clock: () => new Date() };
+const noted = async (input: Parameters<typeof noteFulfillment>[0]) => {
+  const result = await noteFulfillment(input, noteFulfillmentDependencies);
+  return result.success ? ok<null>(null) : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: result.error.message });
+};
+// Every path that saves a delivery or a completion goes through these, so none can forget the document request. Only voiding a
+// payment keeps the plain `saveCompletion`: it completes nothing.
+const saveFulfillmentNoting = (attended: boolean) => async (id: OrderId, companyId: CompanyId, change: Parameters<typeof saveFulfillment>[2]) => {
+  const saved = await saveFulfillment(id, companyId, change);
+  return saved.success ? noted({ companyId, orderId: id, deliveredNow: change.deliveryStatus === "delivered", completedNow: change.completedAt !== null, attended }) : saved;
+};
+const saveCompletionNoting = (attended: boolean) => async (id: OrderId, companyId: CompanyId, completedAt: Date) => {
+  const saved = await saveCompletion(id, companyId, completedAt);
+  return saved.success ? noted({ companyId, orderId: id, deliveredNow: false, completedNow: true, attended }) : saved;
+};
 
 const findOrderAggregate = rejectPendingCatalogOrder(findAnyOrderAggregate);
 const findOrderAggregateByNumber = rejectPendingCatalogOrder(findAnyOrderAggregateByNumber);
@@ -480,7 +506,7 @@ function forFulfillment<A extends unknown[], T>(operation: FulfillmentOperation,
 
 // Shipping and delivering deduct pending stock, so each deduction logs under the operation that asked for it, like set_order_delivery does.
 const fulfillmentDependenciesFor = (operation: FulfillmentOperation): FulfillOrderDependencies => ({ transaction: fulfillmentTransaction, findOrderForUpdate,
-  saveFulfillment, settleUnreviewedChanges, clock: () => new Date(),
+  saveFulfillment: saveFulfillmentNoting(true), settleUnreviewedChanges, clock: () => new Date(),
   findOrderWarehouse, lockVariantStock: forFulfillment(operation, lockVariantStock, "lock_stock"), deductStockBulk: forFulfillment(operation, deductStockBulk, "deduct_stock"),
   saveStockDeduction: (id, companyId, at, warehouseId) => saveStockDeduction(id, companyId, at, warehouseId, operation) });
 
@@ -581,7 +607,7 @@ export async function createConfiguredOrder(input: CreateCompleteOrderInput, con
     setDelivery: (delivery, access) => setConfiguredOrderDelivery(delivery, access),
     findPaymentMethodsForPayments,
     recordPayment: async (payment, access) => logExceededBalance(await recordPayment(payment, access, {
-      findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() }),
+      findOrderForUpdate, savePayment, updatePayment, saveCompletion: saveCompletionNoting(true), settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() }),
       "create_order", payment, access),
     ship: orders.ship,
     deliver: orders.deliver,
@@ -1172,7 +1198,29 @@ async function undoConfiguredResolution(resolutionId: PendingResolutionId, acces
   return result;
 }
 
+/** What `invoicing` reads and writes of an order's document request; `orders` never imports `invoicing`. */
+const documentRequests = {
+  findDocumentRequest, lockDocumentRequest, settleDocumentRequest, deferDocumentRequest, listDueDocumentOrderIds, listCompaniesWithDueDocuments,
+  /** Locks the order and answers what automatic issue decides with; null when there is no such order. */
+  findOrderForAutomaticIssue: async (orderId: OrderId) => {
+    const found = await findOrderForUpdate(orderId, getCompanyId() as CompanyId, "find_order_for_sale_document");
+    if (!found.success) return err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" as const : "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message });
+    if (!found.data) return ok(null);
+    const forSaleDocument = orderForSaleDocumentOf(found.data);
+    const payments = orderStateMachine.getPaymentSummary(found.data);
+    if (!forSaleDocument.success || !payments.success) return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored order" });
+    const requestedAt = await findInvoiceRequestedAt(orderId);
+    if (!requestedAt.success) return requestedAt;
+    return ok({ order: forSaleDocument.data, billing: found.data.billing, invoiceRequested: requestedAt.data !== null, fullyPaid: payments.data.status === "paid" });
+  },
+};
+
+/** The event bus for the handlers of `composition/` that cannot import it without closing a cycle. */
+export const publishApplicationEvent: ReturnType<typeof applicationEventBus>["publishEvent"] = (name, payload) => applicationEventBus().publishEvent(name, payload);
+
 export const orders = {
+  automaticIssue: { findSince: findAutomaticIssueSince, lockSetting: lockAutomaticIssueSetting, saveSince: saveAutomaticIssueSince },
+  documentRequests,
   getClosing: (access: OrderClosingAccess) => getOrderClosing(access, { findOrderClosing }),
   changeClosing: async (input: Readonly<{ closing: OrderClosing }>, access: OrderClosingAccess) => {
     const result = await changeOrderClosing(input, access, { saveOrderClosing });
@@ -1349,14 +1397,14 @@ export const orders = {
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
     registerImmediateSale(input, context, { ...orderDiscountDependencies, transaction: immediateTransaction, orderExists,
       findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
-      savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
+      savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment: saveFulfillmentNoting(true),
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
   registerPayment: async (input: Parameters<typeof registerPayment>[0], context: Parameters<typeof registerPayment>[1]) => {
     let applied = false;
     const markSaved: typeof savePayment = async (...args) => { const result = await savePayment(...args); if (result.success) applied = true; return result; };
     const markUpdated: typeof updatePayment = async (...args) => { const result = await updatePayment(...args); if (result.success) applied = true; return result; };
     const result = logPaymentMethodNotFound(await registerPayment(input, context, { transaction: paymentTransaction, findOrderForUpdate, findPaymentMethodsForPayments,
-      savePayment: markSaved, updatePayment: markUpdated, saveCompletion, settleUnreviewedChanges,
+      savePayment: markSaved, updatePayment: markUpdated, saveCompletion: saveCompletionNoting(true), settleUnreviewedChanges,
       publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() }), input, context);
     if (result.success) {
       const { order, stockDue } = result.data;
@@ -1470,8 +1518,36 @@ function legacyShadowReader(): ApplyChatMessageDependencies["shadowReader"] {
   return shadowReaderCache;
 }
 
+/** What a buyer's words about having their order need. Nobody delivers on a screen, so the seller is asked to send the document it issues. */
+export function receptionDependencies(): ReceptionDependencies {
+  return { findOrdersAwaitingDelivery, findReceptionCandidates, findProductIdsOfVariants, saveDeliveredMessage, addToldDoubt,
+    delivery: { ...fulfillmentDependenciesFor("deliver_order"), saveFulfillment: saveFulfillmentNoting(false) } };
+}
+
+/** The voucher readers by country. */
+const voucherReadersByCountry: Readonly<Partial<Record<Country, readonly CourierVoucherReader[]>>> = { PE: peruVoucherReaders };
+
+async function findVoucherReaders(companyId: CompanyId) {
+  const country = await walletPaymentReads.findCompanyCountry(companyId);
+  return country.success ? ok(country.data ? voucherReadersByCountry[country.data] ?? [] : []) : country;
+}
+
+/** What the seller's voucher photo needs. Nobody ships on a screen. A test gives its own readers of vouchers and of photos. */
+export function voucherDependencies(): Omit<ShipmentVoucherDependencies, "sentBeforeDays"> {
+  return { findVoucherReaders, findCouriers, findOrdersAwaitingVoucher, readImage: (imageId, signal) => readImageBytes(imageId, { signal }), readImageText,
+    transaction: producerTransaction, lockContact, findVoucherCandidates, findCompanyCourierCodes, findCourierAgencies, isVoucherNumberUsed,
+    shipment: { ...fulfillmentDependenciesFor("ship_order"), saveFulfillment: saveFulfillmentNoting(false) }, saveShipmentVoucher, findProductIdsOfVariants,
+    addToldDoubt, recordOutcome, clock: () => new Date() };
+}
+
 const chatMessageDependencies: ApplyChatMessageDependencies = {
   ...orderDiscountDependencies,
+  reception: receptionDependencies(),
+  voucher: voucherDependencies(),
+  findAutomaticIssueSince,
+  saveInvoiceRequest,
+  lockInvoiceRequestOrders,
+  mentionsInvoice,
   replies: null,
   findOutcome,
   findSourceMessage: async (id) => {
@@ -1595,9 +1671,10 @@ export const createApplyChatMessageHandler = (replies: ReplyCapabilities) => cre
 export const chatMessageDeadLetterHandler = createChatMessageDeadLetterHandler(chatMessageHandlerDependencies);
 
 /** Wallet matching. The read-payment capabilities run in the caller's tenant transaction; the lazy wrappers keep module load free of repository access. */
-const confirmWalletPaymentDependencies = (): ConfirmWalletPaymentDependencies => ({ findOrderForUpdate, consumeWalletPayment: (id, since, consumedAt) => walletPaymentReads.consumeWalletPayment(id, since, consumedAt),
-  findSingleWalletOfProvider, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() });
-const confirmWalletPaymentStep: ConfirmWithWalletPaymentDependencies["confirm"] = (input) => confirmWalletPayment(input, confirmWalletPaymentDependencies());
+/** `attended` is true for «Es este pago» and false for the automatic match. */
+const confirmWalletPaymentDependencies = (attended: boolean): ConfirmWalletPaymentDependencies => ({ findOrderForUpdate, consumeWalletPayment: (id, since, consumedAt) => walletPaymentReads.consumeWalletPayment(id, since, consumedAt),
+  findSingleWalletOfProvider, updatePayment, saveCompletion: saveCompletionNoting(attended), settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() });
+const confirmWalletPaymentStep = (attended: boolean): ConfirmWithWalletPaymentDependencies["confirm"] => (input) => confirmWalletPayment(input, confirmWalletPaymentDependencies(attended));
 const walletMatchLimits = readWalletMatchLimits(process.env);
 const matchWalletPaymentDependencies: MatchWalletPaymentDependencies = { transaction: producerTransaction,
   findReportForMatch: (orderId, paymentId) => findReportForMatch(orderId, paymentId),
@@ -1606,7 +1683,7 @@ const matchWalletPaymentDependencies: MatchWalletPaymentDependencies = { transac
   findPairablePayment: (id, since) => walletPaymentReads.findPairablePayment(id, since),
   findEligibleReportsBefore: (before, currency) => findEligibleReportsBefore(before, currency),
   updatePayment: (payment, companyId, expectedStatus) => updatePayment(payment, companyId, expectedStatus),
-  confirm: confirmWalletPaymentStep, clock: () => new Date(),
+  confirm: confirmWalletPaymentStep(false), clock: () => new Date(),
   limits: { seedReports: walletMatchLimits.seedReports, seedBudgetMs: walletMatchLimits.seedBudgetMs } };
 
 /** Name rules by country. A country that is not here never matches automatically. */
@@ -1645,7 +1722,7 @@ function listConfiguredWalletCandidates(input: Parameters<typeof listWalletCandi
 
 /** **Es este pago**: logs after the commit, ids only. */
 async function confirmConfiguredWithWalletPayment(input: Parameters<typeof confirmWithWalletPayment>[0], context: Parameters<typeof confirmWithWalletPayment>[1]) {
-  const result = await confirmWithWalletPayment(input, context, { transaction: producerTransaction, confirm: confirmWalletPaymentStep });
+  const result = await confirmWithWalletPayment(input, context, { transaction: producerTransaction, confirm: confirmWalletPaymentStep(true) });
   if (result.success) {
     const { order, stockDue, replayed } = result.data;
     if (replayed) log.debug({ event: "payment_operation_replayed", operation: "wallet_match", paymentId: input.paymentId }, "payment_operation_replayed");

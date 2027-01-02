@@ -1,5 +1,5 @@
 import { err, ok } from "@shared/functional";
-import type { AppError, Result } from "@shared/result";
+import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -21,7 +21,7 @@ import { readOrderSaleDocuments, readSaleDocumentCard } from "@core/src/features
 import { checkVoucher, voucherOptions, type VoucherChoice } from "@core/src/features/invoicing/application/voucher-check";
 import { readPrintableDocument } from "@core/src/features/invoicing/application/read-printable-document";
 import type { Money } from "@shared/money";
-import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
+import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeTaxSubmissionXml, type StoreTaxSubmissionXmlDeps } from "@core/src/features/invoicing/application/store-tax-submission-xml";
 import { findCompanyFiscalProfile, invoicingCountryOf, printableContentOf, saleDocumentPdfDrawerOf, salesNotePdfDrawerOf } from "@core/src/features/invoicing/composition";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
@@ -29,30 +29,31 @@ import { warnIfTaxSubmissionChecksUnconfigured as warnUnconfigured } from "@core
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { clock, createSendTaxSubmissionDeps, limits, provider, taxSubmissionCadence, seconds, sha256Hex, storeXmlDeps } from "@core/src/features/invoicing/tax-submission-composition";
 import { claimNextDueTaxSubmission, claimTaxSubmission, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/tax-submission-checks-repository";
+import { issueTransactionOf } from "@core/src/features/invoicing/issue-transaction";
 import { salesNoteRepository } from "@core/src/features/invoicing/infrastructure/sales-note-repository";
 import { saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
 import { findDocumentSeries, takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
+import { createNoteVerdict, type PublishTeamNoticeDue } from "@core/src/features/invoicing/verdict-composition";
+import { changeAutomaticIssue, readAutomaticIssue, type ReadAutomaticIssueDeps } from "@core/src/features/invoicing/application/change-automatic-issue";
+import { readOrderTaxDocument, type ReadOrderTaxDocumentDeps } from "@core/src/features/invoicing/application/read-order-tax-document";
+import { markDocumentHandedOver } from "@core/src/features/invoicing/application/mark-document-handed-over";
+import { openSharedDocument } from "@core/src/features/invoicing/application/open-shared-document";
+import { findDocumentOfShare, findDocumentShare, markDocumentShareHandedOver } from "@core/src/features/invoicing/infrastructure/document-share-repository";
+import { findCompanyCountry } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
+import { findDocumentRecipient } from "@core/src/features/orders/tax-document-recipient-composition";
 import { findTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });
 
-/** The issue transaction of every kind of document: lock 2000 ms, statement 3000 ms. */
-async function issueTransactionOf<T, E extends AppError>(companyId: string, work: () => Promise<Result<T, E>>): Promise<Result<T, E | PersistenceUnavailable>> {
-  try {
-    return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 }));
-  } catch (cause) {
-    if (!isPersistenceFailure(cause)) throw cause;
-    log.error({ event: "sale_document_store_failed", operation: "transaction_issue", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "sale_document_store_failed");
-    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to issue the sale document" });
-  }
-}
 const issueTransaction: IssueSaleDocumentDeps["transaction"] = issueTransactionOf;
 
 const orderCapabilities = {
   findOrderForSaleDocument: (orderId: OrderId) => orders.findOrderForSaleDocument(orderId),
   setTaxSubmissionLock: orders.setTaxSubmissionLock,
 };
+
+const publishTeamNoticeDue: PublishTeamNoticeDue = (name, payload) => applicationEventBus().publishEvent(name, payload);
 
 const issueDeps: IssueSaleDocumentDeps | null = provider && {
   countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile,
@@ -84,7 +85,7 @@ const xmlDeps: StoreTaxSubmissionXmlDeps | null = storeXmlDeps;
 const checkDeps: CheckTaxSubmissionDeps | null = provider && xmlDeps && {
   countryOf: invoicingCountryOf, transaction: checkTransaction, claimTaxSubmission, findTaxSubmission: saleDocumentRepository.findTaxSubmission,
   lockOrderTaxSubmissionLock: orders.lockOrderTaxSubmissionLock, setTaxSubmissionLock: orders.setTaxSubmissionLock,
-  saveCheckResult, deferCheck, releaseClaim, lookupTaxSubmission: provider.lookup, storeTaxSubmissionXml: (submission, trigger, signal) => storeTaxSubmissionXml(submission, trigger, signal, xmlDeps),
+  saveCheckResult, deferCheck, releaseClaim, noteVerdict: createNoteVerdict(orders, publishTeamNoticeDue), lookupTaxSubmission: provider.lookup, storeTaxSubmissionXml: (submission, trigger, signal) => storeTaxSubmissionXml(submission, trigger, signal, xmlDeps),
   signalAfter: (ms) => AbortSignal.timeout(ms), cadence: taxSubmissionCadence, log, clock,
   limits: { claimLeaseMs: seconds(limits.claimLeaseSeconds), lookupTimeoutMs: limits.lookupTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs,
     notFoundGraceMs: seconds(limits.notFoundGraceSeconds), lockedDeferMs: 60_000, overdueAfterMs: seconds(limits.overdueAfterSeconds) },
@@ -92,7 +93,7 @@ const checkDeps: CheckTaxSubmissionDeps | null = provider && xmlDeps && {
 
 let passes = 0;
 /** The scheduled run's wiring. `passSequence` is worker-local: it rotates which company goes first, as the stock recovery does. */
-const sendDeps = createSendTaxSubmissionDeps(orders);
+const sendDeps = createSendTaxSubmissionDeps(orders, publishTeamNoticeDue);
 const runDeps: RunDueTaxSubmissionChecksDependencies | null = checkDeps && sendDeps && {
   listCompaniesWithDueChecks,
   claimNextDueTaxSubmission: (companyId, now, leaseUntil) => withTenantIsolation(companyId, () => claimNextDueTaxSubmission(companyId, now, leaseUntil)),
@@ -157,7 +158,7 @@ export const saleDocuments = {
     findOrderDocumentKinds: salesNoteRepository.findOrderDocumentKinds, findDocumentSeries, sha256Hex, clock }),
   issueSalesNote: (access: SellerAccess, input: IssueSalesNoteInput) => issueSalesNote(input, access, issueSalesNoteDeps),
   /** Comprobar ahora: the same check as the job, through the same claim. */
-  checkTaxSubmission: async (access: SellerAccess, input: Readonly<{ orderId: OrderId; saleDocumentId: SaleDocumentId }>, signal: AbortSignal) => {
+  checkTaxSubmission: async (access: SellerAccess, input: Readonly<{ orderId: OrderId; saleDocumentId: SaleDocumentId; recheckAccepted?: boolean }>, signal: AbortSignal) => {
     if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
     if (!invoicingEnv.tokenKey || !checkDeps) return misconfigured();
     return checkTaxSubmission({ trigger: "manual", access, ...input }, signal, checkDeps);
@@ -181,4 +182,33 @@ export const saleDocuments = {
       limits: { xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, pdfFirstByteTimeoutMs: limits.pdfFirstByteTimeoutMs, pdfIdleTimeoutMs: limits.pdfIdleTimeoutMs }, log,
     });
   },
+};
+
+const readAutomaticIssueDeps = (access: SellerAccess): ReadAutomaticIssueDeps => ({
+  countryOf: invoicingCountryOf, configured: ready(access).success, findFiscalProfile: findCompanyFiscalProfile, findAutomaticIssueSince: orders.automaticIssue.findSince,
+});
+
+/** The setting «issue on delivery». It runs inside the request's company context. */
+export const automaticIssue = {
+  read: (access: SellerAccess) => readAutomaticIssue(access, readAutomaticIssueDeps(access)),
+  change: (access: SellerAccess, input: Readonly<{ on: boolean }>) => changeAutomaticIssue(input, access, { ...readAutomaticIssueDeps(access), saveAutomaticIssueSince: orders.automaticIssue.saveSince, log, clock }),
+};
+
+/** What Yoyos did by itself about an order's document, as its screens show it. Both run inside the request's company context. */
+export const orderTaxDocuments = {
+  read: (access: SellerAccess, orderId: OrderId, sendUrlOf: ReadOrderTaxDocumentDeps["sendUrlOf"]) => readOrderTaxDocument({ orderId }, access, {
+    countryOf: invoicingCountryOf, findDocumentRecipient, findDocumentRequest: orders.documentRequests.findDocumentRequest,
+    findOrderTaxDocumentId: saleDocumentRepository.findOrderTaxDocumentId, findTaxSubmission: saleDocumentRepository.findTaxSubmission, findDocumentShare, sendUrlOf,
+  }),
+  markHandedOver: (orderId: OrderId) => markDocumentHandedOver({ orderId }, { findDocumentRequest: orders.documentRequests.findDocumentRequest,
+    findDocumentShare, markDocumentShareHandedOver, clock }),
+};
+
+/** The public link of a document: no session, the company comes from the link. */
+export const sharedDocuments = {
+  openingsPerMinute: invoicingEnv.limits.sharedDocumentOpeningsPerMinute,
+  open: (shareId: string) => openSharedDocument({ shareId }, {
+    findDocumentOfShare, withTenant: async (companyId, work) => await withTenantIsolation(companyId, work), findCompanyCountry,
+    findTaxSubmission: saleDocumentRepository.findTaxSubmission, drawerOf: saleDocumentPdfDrawerOf, log, clock,
+  }),
 };

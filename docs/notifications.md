@@ -1,6 +1,6 @@
 # Notifications
 
-Yoyos sends push notices to the sellers' phones when a chat message needs them ([message-to-order](message-to-order.md#notices) decides which notice and its text; with [automatic replies](automatic-replies.md#seller-notices) on, the choice waits for the reply and has more cases). The notice kinds are those of the choice order in [message-to-order](message-to-order.md#notices), including the payment request («Revisa el chat») and «Pedido #N cambió» (non-urgent, [order-review](order-review.md#after-the-link-was-taken), with the amounts left to charge when a paid order grew); a problem notice ends with the first suggested question and, when the order changed after the link was taken, with «El pedido cambió después de enviar el enlace.» or «El pedido #N también cambió.» ([message-to-order](message-to-order.md#notices)). Notices are standard alert pushes drawn by the operating system; they only display information.
+Yoyos sends push notices to the sellers' phones when a chat message needs them, and [team notices](#team-notices) that belong to no message ([message-to-order](message-to-order.md#notices) decides which notice and its text; with [automatic replies](automatic-replies.md#seller-notices) on, the choice waits for the reply and has more cases). The notice kinds are those of the choice order in [message-to-order](message-to-order.md#notices), including the payment request («Revisa el chat») and «Pedido #N cambió» (non-urgent, [order-review](order-review.md#after-the-link-was-taken), with the amounts left to charge when a paid order grew); a problem notice ends with the first suggested question and, when the order changed after the link was taken, with «El pedido cambió después de enviar el enlace.» or «El pedido #N también cambió.» ([message-to-order](message-to-order.md#notices)). Notices are standard alert pushes drawn by the operating system; they only display information.
 
 Sources of truth:
 
@@ -62,6 +62,21 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 
 `GET /api/seller-notices/:messageId` (session, `no-store`) answers `{ version: 1, target: { kind: "message" } | { kind: "order", orderId } }`, or `404 NOTICE_NOT_FOUND` for a message of another company, a message without a notice, or an order that no longer exists. For a message of Meta, which has no chat on the phone, a target that would be `message` is the chat's open order, or `customer_message` without one: the app then shows «Mensaje de un cliente», with who wrote, when, whether it was a text or a photo and the chat's latest order, never the text (`GET /api/seller-notices/:messageId/customer-message`).
 
+## Team notices
+
+A notice to the team that does not belong to one buyer message, stored in `TeamNotice` with a `dedupeKey`, so the same thing is recorded once. Today: the [notices about a tax document](electronic-invoicing.md#team-notices-about-the-document) (`document_not_issued`, `document_rejected`, `document_to_send`). Other kinds of the store have no text or target here: they are not sent and their target answers `NOTICE_NOT_SUPPORTED`.
+
+| Topic | Rule | Reason |
+| --- | --- | --- |
+| Recipients | Every phone with an unexpired session of a person with active access and a role that grants `sale_documents.issue` (administrators and sellers), once each, with or without WhatsApp linked | It is about the business's documents, not about one phone's chat |
+| Sending | `team_notice_due` after the commit; queue `send-team-notice` with the policy of `send-chat-message-notice`. The row is claimed (`sentAt`) before sending; the claim is released only when no phone may have received it, as in [Sending](#sending) | A duplicate is worse than a lost one |
+| Lost publication | The minute job of due replies republishes notices unsent for more than a minute, with no maximum age | A document that did not go out is never silent |
+| Names | The notice stores ids; order number and document number are read when it is written. A notice whose stored document cannot be read is not sent and keeps its claim | It will not be readable later either |
+| Payload | `data = { v: 1, companyId, teamNoticeId }`, grouped by the notice's own id. No part of the push carries `orderId` | `companyId` plus `orderId` is the checkout credential |
+| Opening | `GET /api/team-notices/:id/target` (`chats.attend`; `404` for another company's). These notices open the order; the app opens Inicio for any other target, including a customer message | — |
+
+Log events: `team_notice_sent` and `team_notice_dropped`. Contract: `shared/contracts/seller-notices.ts`.
+
 ## Mobile
 
 ### Permission
@@ -85,6 +100,7 @@ A notice that arrives while the app is open is presented by the system exactly a
   - A message no longer on the phone, even when its chat still exists, opens the chats list with «Este chat ya no está en este teléfono», the same as a missing chat, because the message is looked up before its chat. A search inside the chat that loads every page without the message shows «Ese mensaje ya no está en este teléfono».
   - If the local WhatsApp database cannot be opened, the notice stays held without a message and opens nothing.
 - **Order:** the Pedidos tab opens that order's detail, loaded fresh; a cancelled or paid order opens in its current state.
+- **Team notice:** the app asks core for its target when tapped, and then follows the same rules.
 
 ## Configuration
 

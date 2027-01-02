@@ -8,6 +8,7 @@ import type { InvoicingLog, NotSentStage, SendOutcome, UnconfirmedStage } from "
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
 import type { SaleDocumentStoreOps } from "@core/src/features/invoicing/application/sale-document-store";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
+import type { NoteVerdict } from "@core/src/features/invoicing/application/note-verdict";
 import type { XmlTrigger, XmlUnavailable } from "@core/src/features/invoicing/application/store-tax-submission-xml";
 import type { UnconfirmedTaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
 
@@ -25,6 +26,7 @@ export type SendTaxSubmissionDeps = Pick<SaleDocumentStoreOps, "findTaxSubmissio
   lockOrderTaxSubmissionLock: (orderId: OrderId, options: Readonly<{ skipLocked: false }>) => Promise<Result<TaxSubmissionLock | null, PersistenceUnavailable | InvalidStoredData>>;
   setTaxSubmissionLock: (orderId: OrderId, lock: TaxSubmissionLock | null) => Promise<Result<null, PersistenceUnavailable>>;
   saveCheckResult: CheckTaxSubmissionDeps["saveCheckResult"];
+  noteVerdict: NoteVerdict;
   deferCheck: CheckTaxSubmissionDeps["deferCheck"];
   releaseClaim: CheckTaxSubmissionDeps["releaseClaim"];
   storeTaxSubmissionXml: (submission: IssuedTaxSubmission, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedTaxSubmission, XmlUnavailable>>;
@@ -91,6 +93,7 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
       const set = await deps.setTaxSubmissionLock(submission.document.orderId, lockOf(next));
       if (!set.success) return set;
     }
+    await deps.noteVerdict(sending, next);
     return ok("saved");
   });
   if (!written.success) {

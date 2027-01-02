@@ -12,13 +12,13 @@ import { parseCompanyId, parseCoreMessageId } from "@mobile/features/whatsapp/do
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
 import { openNotice, type NoticeInbox, type OpenNoticePorts } from "@mobile/features/notifications/application/open-notice";
 
-type OpenerProps = Readonly<{ inbox: NoticeInbox; resolveTarget: OpenNoticePorts["resolveTarget"] }>;
+type OpenerProps = Readonly<{ inbox: NoticeInbox; resolveTarget: OpenNoticePorts["resolveTarget"]; resolveTeamOrder: OpenNoticePorts["resolveTeamOrder"] }>;
 
 /**
  * Opens the held destination once the company is known, the local message store and the navigator
  * are ready: the notice's chat or order for its own company, Home for another one.
  */
-export function NoticeOpener({ inbox, resolveTarget }: OpenerProps) {
+export function NoticeOpener({ inbox, resolveTarget, resolveTeamOrder }: OpenerProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const navigatorReady = useRootNavigationState()?.key !== undefined;
@@ -55,6 +55,7 @@ export function NoticeOpener({ inbox, resolveTarget }: OpenerProps) {
         return found.success ? ok(found.data?.chatId ?? null) : found;
       },
       resolveTarget,
+      resolveTeamOrder,
       // The drafts are asked first and discarded only once the guard also agreed, so staying loses nothing.
       confirmDiscard: async () => {
         const { productDraft: product, orderDraft: order, t: translate } = latest.current;
@@ -86,7 +87,7 @@ export function NoticeOpener({ inbox, resolveTarget }: OpenerProps) {
       .then((outcome) => { if (outcome === "failed") Alert.alert(latest.current.t("noticeOpenFailed")); })
       .catch(() => Alert.alert(latest.current.t("noticeOpenFailed")))
       .finally(() => { opening.current = false; settleAgain.current(); });
-  }, [inbox, resolveTarget]);
+  }, [inbox, resolveTarget, resolveTeamOrder]);
 
   useLayoutEffect(() => { settleAgain.current = settle; });
   useEffect(() => {

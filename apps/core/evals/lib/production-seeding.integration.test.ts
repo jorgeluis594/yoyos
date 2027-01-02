@@ -111,6 +111,14 @@ describe("seeding the start of a case", () => {
     expect(order.payments.map(({ status }) => status)).toEqual(["confirmed"]);
   });
 
+  test("an earlier order and one to pick up both wait for their delivery", async () => {
+    const { chatId } = await seedChatStart(start({ earlierOrder: [line("gorra", { Color: "Rojo" })], order: [line("camisa", { Talla: "L", Color: "Negro" })], orderState: "pickup" }), "private");
+    const orders = await withTenantIsolation(privateCompanyId, async () => await prisma.order.findMany({ where: { chatId }, include: { payments: true }, orderBy: { number: "asc" } }));
+
+    expect(orders.map(({ deliveryStatus, payments }) => [deliveryStatus, payments.map(({ status }) => status)])).toEqual([["shipped", ["confirmed"]], ["pending", ["confirmed"]]]);
+    expect(orders[1]!.delivery).toMatchObject({ method: "store" });
+  });
+
   test("an order line of an inactive variant or product is kept, and the variant is inactive again afterwards", async () => {
     const { chatId } = await seedChatStart(start({ order: [line("campera", { Talla: "M" }), line("polera", { Talla: "M" }, 2), line("campera", { Talla: "L" })] }), "private");
     const { target } = await seen(chatId);

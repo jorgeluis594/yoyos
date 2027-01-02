@@ -77,7 +77,7 @@ type Props = Readonly<{
   status: ReactNode;
 }>;
 
-/** «Entrega»: the saved delivery, the dispatch day, the shipped date and why the next step is blocked; the action lives in the fixed bar. */
+/** «Entrega»: the saved delivery, the dispatch day, the shipped and delivered dates and why the next step is blocked; the action lives in the fixed bar. */
 export function OrderDetailDeliveryCard({ order, locale, language, format, onEdit, editDisabled, onReschedule, blockedReason, status }: Props) {
   const { t } = useTranslation();
   const rows = deliveryRows(order, t, language, format);
@@ -92,7 +92,9 @@ export function OrderDetailDeliveryCard({ order, locale, language, format, onEdi
     {!order.cancelled ? onReschedule
       ? <OrderDayField row="summary" label={t("orderDetail.delivery.dispatch")} value={day ?? ""} display={shortDay} onChange={onReschedule} />
       : <LabelValue row={{ label: t("orderDetail.delivery.dispatch"), value: shortDay ?? t("noScheduledDispatch") }} /> : null}
-    {order.shippedAt ? <DetailNote>{t("shippedOn", { date: longDate(order.shippedAt) })}</DetailNote> : null}
+    {order.shippedAt ? <DetailNote>{order.shippedByVoucher ? t("shippedOnByVoucher", { date: longDate(order.shippedAt), courier: order.shippedByVoucher.courier })
+      : t("shippedOn", { date: longDate(order.shippedAt) })}</DetailNote> : null}
+    {order.deliveredAt ? <DetailNote>{t(order.deliveredBy === "buyer_message" ? "deliveredOnByMessage" : "deliveredOn", { date: longDate(order.deliveredAt) })}</DetailNote> : null}
     {/* Where the goods are picked up, or will be; a cancelled order names no warehouse. */}
     {order.place?.warehouse && !order.cancelled ? <DetailNote>{t(order.stockDeducted ? "orderDetail.delivery.deductedFrom" : "orderDetail.delivery.leavesFrom", { warehouse: order.place.warehouse.name })}</DetailNote> : null}
     {blockedReason ? <DetailNote>{blockedReason}</DetailNote> : null}

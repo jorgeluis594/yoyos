@@ -4,12 +4,13 @@ import type { StageVersion, PromptRegistry } from "@core/src/features/orders/inf
 import { createIntentVersions } from "@core/src/features/orders/infrastructure/reader/stages/intent/versions";
 import { createExtractionVersions } from "@core/src/features/orders/infrastructure/reader/stages/extraction/versions";
 import { createResolutionVersions } from "@core/src/features/orders/infrastructure/reader/stages/resolution/versions";
+import { createReceptionVersions } from "@core/src/features/orders/infrastructure/reader/stages/reception/versions";
 
 export type { ExtractionInput, ResolutionInput, StageIO, StageVersion, PromptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
 
 /** The registry whose renderers cut every stage input to `maxChars` (`READER_STAGE_INPUT_MAX_CHARS`, read by the composition). */
 export const createPromptRegistry = (maxChars: number): PromptRegistry =>
-  ({ intent: createIntentVersions(maxChars), extraction: createExtractionVersions(maxChars), resolution: createResolutionVersions(maxChars) });
+  ({ intent: createIntentVersions(maxChars), extraction: createExtractionVersions(maxChars), resolution: createResolutionVersions(maxChars), reception: createReceptionVersions(maxChars) });
 
 /** The registry at the default budget, for tests and tools that read no env. */
 export const promptRegistry: PromptRegistry = createPromptRegistry(defaultReadingBudgets.stageInputMaxChars);

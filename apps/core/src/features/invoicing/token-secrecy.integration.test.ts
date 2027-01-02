@@ -26,9 +26,9 @@ const { action: saleDocumentAction, loader: saleDocumentLoader } = await import(
 const { action: checkAction } = await import("@core/app/routes/order-sale-documents-check");
 const { loader: fileLoader } = await import("@core/app/routes/order-sale-documents-file");
 const { action: settingsAction, loader: settingsLoader } = await import("@core/app/routes/invoicing-settings");
-const { orders } = await import("@core/src/features/orders/composition");
+const { orders, publishApplicationEvent } = await import("@core/src/features/orders/composition");
 const { createSendTaxSubmissionHandler } = await import("@core/src/features/invoicing/tax-submission-composition");
-const sendTaxSubmissionHandler = createSendTaxSubmissionHandler(orders);
+const sendTaxSubmissionHandler = createSendTaxSubmissionHandler(orders, publishApplicationEvent);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");

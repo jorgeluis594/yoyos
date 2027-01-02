@@ -59,6 +59,17 @@ describe("chooseSellerNotice", () => {
     expect(chooseSellerNotice(outcomes({ kind: "removed", variantId: variant(40), namedItem: true }, { kind: "mentioned_price_set", variantId: variant(40) }))).toBeNull();
   });
 
+  test("sends a doubtful delivery once, after the problems: the message when unclear and the order when stock is missing", () => {
+    const unclear: ChatMessageOutcome = { kind: "delivery_doubt", orderId: order(2), reason: "not_clear", told: true };
+    const short: ChatMessageOutcome = { kind: "delivery_doubt", orderId: order(2), reason: "short_stock", told: true, productId: product(31) };
+    for (const reason of ["not_clear", "problem", "not_sent", "several"] as const)
+      expect(chooseSellerNotice(outcomes({ ...unclear, reason }))).toEqual({ kind: "delivery_unclear" });
+    expect(sellerNoticeTarget({ kind: "delivery_unclear" })).toEqual({ kind: "message" });
+    expect(chooseSellerNotice(outcomes(short))).toMatchObject({ kind: "delivery_short_stock", orderId: order(2), productId: product(31) });
+    expect(chooseSellerNotice(outcomes({ ...unclear, told: false }))).toBeNull();
+    expect(chooseSellerNotice(outcomes(unclear, missing(31)))).toMatchObject({ kind: "variant_missing" });
+  });
+
   test("opens the order for order notices and the message for the rest", () => {
     expect(sellerNoticeTarget({ kind: "ready", orderId: order(2) })).toEqual({ kind: "order", orderId: order(2) });
     expect(sellerNoticeTarget({ kind: "new_order", orderId: order(4), previousOrderId: order(3) })).toEqual({ kind: "order", orderId: order(4) });

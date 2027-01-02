@@ -9,7 +9,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 /** One structured model per provider; null when the provider is not configured (no OPENAI_API_KEY, no fake). */
 export type ClientsByProvider = Readonly<Record<Provider, StructuredModel | null>>;
 
-const stages: readonly ReaderStage[] = ["intent", "extraction", "resolution"];
+const stages: readonly ReaderStage[] = ["intent", "extraction", "resolution", "reception"];
 
 /** The runner of one stage and reading, or null when its provider has no client. The version was validated by `readStageConfig`. */
 export function createStage<S extends ReaderStage>(config: ReaderStageConfig & Readonly<{ stage: S }>, registry: PromptRegistry, clients: ClientsByProvider): StageRunner<StageIO[S]["input"], StageIO[S]["output"]> | null {
@@ -43,6 +43,7 @@ export function createReaderStages(env: Env, registry: PromptRegistry, clients: 
     readIntent: (input, reading, signal) => run("intent", reading)(input, signal),
     extractRequests: (input, intents, reading, signal) => run("extraction", reading)({ input, intents }, signal),
     chooseProducts: (mentions, candidates, reading, signal, photoResult) => run("resolution", reading)({ mentions, candidates, photoResult }, signal),
+    confirmReception: (input, signal) => run("reception", "primary")(input, signal),
     confirms,
   };
 }
