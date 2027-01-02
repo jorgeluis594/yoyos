@@ -9,17 +9,17 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { formatCurrency } from "@core/app/format-currency";
 
-test("an administrator manages promotions, a lost answer included, and the sellers' cap", async ({ page }) => {
+test("an administrator manages and finds discounts, a lost answer included", async ({ page }) => {
   const email = `discounts-${randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Descuentos", companyName: "Empresa Descuentos", country: "PE" });
   try {
     await withTenantIsolation(companyId, () => seedProduct({ name: "Polo básico", variants: [{ salePrice: 50, stock: 5 }] }));
     await page.goto("/es-PE/dashboard");
     await page.getByRole("link", { name: "Descuentos" }).click();
-    await browserExpect(page.getByText("Aún no tienes descuentos.", { exact: false })).toBeVisible();
+    await browserExpect(page.getByText("Elige qué quieres ofrecer a tus clientes.")).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: "Nuevo descuento" })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Nuevo descuento" }).first().click();
-    await page.getByRole("menuitem", { name: "Promoción de producto" }).click();
+    await page.getByRole("link", { name: "Crear promoción" }).click();
     await page.getByRole("button", { name: "Crear promoción" }).click();
     await browserExpect(page.getByText("Escribe un nombre.")).toBeVisible();
     await browserExpect(page.getByText("Elige al menos un producto.")).toBeVisible();
@@ -45,16 +45,33 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await browserExpect(page).toHaveURL(/\/es-PE\/discounts$/);
     await browserExpect(page.getByText("Promoción creada.", { exact: true })).toBeVisible();
     browserExpect(lost).toBe(true);
-    await browserExpect(page.getByRole("row", { name: /Semana del polo/ })).toContainText("Activa");
+    await browserExpect(page.getByRole("row", { name: /Semana del polo/ })).toContainText("Activo");
     await withTenantIsolation(companyId, async () => { browserExpect(await prisma.productPromotion.count()).toBe(1); });
 
-    await page.getByRole("button", { name: "Apagar Semana del polo" }).click();
+    // With only «Activos» on, switching it off takes the row out and moves it to the other counter.
+    const filter = (name: string) => page.getByRole("group", { name: "Filtros rápidos" }).getByRole("button", { name: new RegExp(`^${name}`) });
+    await browserExpect(filter("Activos")).toHaveText("Activos, 1");
+    await filter("Activos").click();
+    await browserExpect(page).toHaveURL(/\?state=active$/);
+    await rowAction(page, "Semana del polo", "Apagar");
     await page.getByRole("button", { name: "Apagar promoción" }).click();
     await browserExpect(page.getByText("Promoción apagada.", { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("row", { name: /Semana del polo/ })).toContainText("Apagada");
+    await browserExpect(page.getByText("No hay descuentos con estos filtros.")).toBeVisible();
+    await browserExpect(filter("Apagados")).toHaveText("Apagados, 1");
+    await page.getByRole("link", { name: "Ver todos los descuentos" }).click();
+    await browserExpect(page.getByRole("row", { name: /Semana del polo/ })).toContainText("Apagado");
+
+    // The search ignores case and accents, and the counters count only what it finds.
+    await page.getByRole("searchbox", { name: "Buscar por nombre" }).fill("ninguno");
+    await page.getByRole("button", { name: "Buscar" }).click();
+    await browserExpect(filter("Apagados")).toHaveText("Apagados, 0");
+    await page.getByRole("searchbox", { name: "Buscar por nombre" }).fill("SEMANA");
+    await page.getByRole("button", { name: "Buscar" }).click();
+    await browserExpect(filter("Apagados")).toHaveText("Apagados, 1");
 
     // Another administrator changes it while it is open: saving is refused and Recargar reads it again.
-    await page.getByRole("link", { name: "Editar Semana del polo" }).click();
+    await rowAction(page, "Semana del polo", "Editar");
+    await browserExpect(page.getByRole("heading", { name: "Editar promoción" })).toBeVisible();
     await page.getByLabel("Nombre").fill("Mi cambio");
     await withTenantIsolation(companyId, async () => { await prisma.productPromotion.updateMany({ data: { name: "Cambio ajeno", version: 2 } }); });
     await page.getByRole("button", { name: "Guardar cambios" }).click();
@@ -72,12 +89,6 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await page.getByRole("button", { name: "Descartar" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/discounts$/);
 
-    await page.getByLabel("Máximo por pedido (%)").fill("10");
-    await page.getByRole("button", { name: "Guardar", exact: true }).click();
-    await browserExpect(page.getByText("Máximo guardado.", { exact: true })).toBeVisible();
-    await page.reload();
-    await browserExpect(page.getByLabel("Máximo por pedido (%)")).toHaveValue("10");
-
     await page.getByRole("button", { name: "Nuevo descuento" }).click();
     await page.getByRole("menuitem", { name: "Entrega gratis" }).click();
     await browserExpect(page.getByText("Primero crea tus zonas de entrega.")).toBeVisible();
@@ -94,7 +105,7 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await page.getByRole("checkbox", { name: "Lima Centro" }).click();
     await page.getByRole("button", { name: "Crear entrega gratis" }).click();
     await browserExpect(page.getByText("Entrega gratis creada.", { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("row", { name: /Entrega gratis Lima/ })).toContainText("Desde S/ 100.00");
+    await browserExpect(page.getByRole("row", { name: /Entrega gratis Lima/ })).toContainText("Gratis desde S/ 100.00");
   } finally {
     await withTenantIsolation(companyId, async () => {
       await prisma.productPromotion.deleteMany(); await prisma.freeDelivery.deleteMany(); await prisma.sellerDiscountCap.deleteMany();
@@ -105,7 +116,36 @@ test("an administrator manages promotions, a lost answer included, and the selle
   }
 });
 
+test("an administrator changes the sellers' cap in Equipo", async ({ page }) => {
+  const email = `discounts-team-${randomUUID()}@example.test`;
+  const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Descuentos", companyName: "Empresa Descuentos", country: "PE" });
+  try {
+    await page.goto("/es-PE/team");
+    await browserExpect(page.getByText("Los vendedores no pueden dar descuentos.")).toBeVisible();
+    await page.getByRole("button", { name: "Cambiar" }).click();
+    const dialog = page.getByRole("dialog", { name: "Descuentos que pueden dar los vendedores" });
+    await dialog.getByLabel("Máximo por pedido (%)").fill("101");
+    await dialog.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(dialog.getByText("Escribe un porcentaje entero de 1 a 100.")).toBeVisible();
+    await dialog.getByLabel("Máximo por pedido (%)").fill("10");
+    await dialog.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(page.getByText("Máximo guardado.", { exact: true })).toBeVisible();
+    await page.reload();
+    await browserExpect(page.getByText("Hasta 10 % por pedido. Los administradores no tienen tope.")).toBeVisible();
+  } finally {
+    await withTenantIsolation(companyId, async () => {
+      await prisma.sellerDiscountCap.deleteMany();
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+    });
+  }
+});
+
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
+
+async function rowAction(page: Parameters<typeof prepareVerifiedCompany>[0], name: string, action: string) {
+  await page.getByRole("button", { name: `Acciones de ${name}` }).click();
+  await page.getByRole("menuitem", { name: action }).click();
+}
 
 // Receipts are uploaded to the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
 let storage: Server;

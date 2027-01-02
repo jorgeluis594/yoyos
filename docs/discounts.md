@@ -116,21 +116,30 @@ Payments are never changed by a discount. A discount that brings the total down 
 
 Menu entry after «Ventas» for whoever has `discounts.manage`; managed on the web only, since it is occasional administrator work. It is not a feature a business switches on.
 
-- **List:** name, type («Promoción» or «Entrega gratis»), value, dates, state and, per row, **Editar** (**Ver** when ended) and **Apagar** or **Encender**. Active first, then scheduled, switched off and ended; within each, newest first. 20 per page. An amount promotion that some price does not reach adds «No se aplica a 1 producto».
+- **List:** «Descuento» (the name, which opens it, with its value and, for an amount promotion that some price does not reach, «No se aplica a 1 producto»), «Aplica a» (products, zones or «Todas las zonas»), «Fechas», «Estado», «Pedidos» and a «…» menu: **Editar** (**Ver** when ended), **Duplicar** and, until ended, **Apagar** or **Encender**. Active first, then scheduled, switched off and ended; within each, newest first. 20 per page.
+- **Search and quick filters:** by name, ignoring case and accents; **Activos**, **Programados**, **Apagados** and **Terminados**, one at a time. Each counter is what the list would hold with that filter and the current search. Search, filter and page stay in the address.
+- **Empty states:** a business without any discount sees two cards, one per kind, with an example; a search or filter without matches offers **Ver todos los descuentos**. A list or count that cannot be read is an error, never an empty list or a «0».
 - **States**, derived from dates and switch in one place (`discountState`), so another reason to activate a discount is added there:
 
 | State | Meaning | Allowed |
 | --- | --- | --- |
-| «Programada» | First day not reached | Edit, switch off |
-| «Activa» | Applies to new orders | Edit, switch off |
-| «Apagada» | Switched off before its last day | Edit, switch on |
-| «Terminada» | Last day passed | View only; nothing leaves this state |
+| «Programado» | First day not reached | Edit, switch off |
+| «Activo» | Applies to new orders | Edit, switch off |
+| «Apagado» | Switched off before its last day | Edit, switch on |
+| «Terminado» | Last day passed | View only; nothing leaves this state |
 
-- Nothing is deleted or duplicated. Switching off always asks and says what happens to existing orders; switching on asks nothing.
+- Nothing is deleted. Switching off always asks and says what happens to existing orders; switching on asks nothing.
 - **Promotion form:** name (up to 60 characters, only the team sees it), percentage or amount per unit, products (dialog with search by name, hidden ones included and marked, since the seller sells them), dates. A chosen product the amount reaches later is marked with the price, variant or quantity affected.
 - **Free delivery form:** name, minimum, all or some zones, dates with an optional end. It says «No aplica a envíos que se pagan en destino. El cargo adicional se sigue cobrando.».
-- **Card «Descuento de los vendedores»:** «Máximo por pedido» in %; empty means sellers cannot give discounts.
 - **Failures:** a second administrator's save is refused with «Este descuento cambió mientras lo editabas.» and **Recargar**; a lost answer is verified against core, and repeating a creation never makes two; a chosen product or zone that no longer exists is named.
+
+### Orders that used it
+
+An order counts for a promotion when the promotion set the price of at least one of its products: one that lost to a manual discount, or that takes nothing off at the line's price, does not count. It counts for a free delivery while it has it. Each order counts once; cancelled orders and catalog orders the buyer has not confirmed never count. The count follows the order as it is now.
+
+## The cap in «Equipo» (web)
+
+Card «Descuentos que pueden dar los vendedores» of «Equipo», after the people and the invitations: it is a rule about people. **Cambiar** opens a dialog with «Máximo por pedido (%)»; empty means sellers cannot give discounts. It loads and fails apart from the people. It is read and written with `discounts.manage` through `GET` and `PUT /api/discounts/seller-cap`; a second administrator's save is refused, and a lost answer is verified against core.
 
 ## Giving a discount
 
@@ -178,4 +187,4 @@ Discount codes, 2x1, a maximum to take off the delivery, giving the delivery by 
 
 ## Observability
 
-`discount_saved`, `discount_switched`, `seller_cap_saved`, `order_discount_refused`, `free_delivery_loss_refused`, `chat_discounts_removed`, and the errors `unable_to_save_discount` and `unable_to_read_discounts`. Amounts, percentages, names of promotions or people and reasons are never logged.
+`discount_saved`, `discount_switched`, `seller_cap_saved`, `order_discount_refused`, `free_delivery_loss_refused`, `chat_discounts_removed`, and the errors `unable_to_save_discount`, `unable_to_read_discounts` and `unable_to_count_discount_orders`. Amounts, percentages, names of promotions or people and reasons are never logged.
