@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { err } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -18,6 +18,7 @@ import { simulatedReplySender, type ScriptedAnswer } from "@core/tests/support/s
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import { salesCalendarDay } from "@shared/orders-date";
+import { touchTakings } from "@core/src/features/automatic-replies/taking-composition";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
@@ -45,12 +46,12 @@ afterAll(async () => {
   await deleteCouriers(couriers.map(({ courierId }) => courierId));
 });
 
-type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies" | "shared_agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void; stock?: bigint }>;
+type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies" | "shared_agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void; stock?: bigint; beforeAnswer?: () => Promise<void> }>;
 
 const given: TakenData = { ...emptyTakenData, buyerName: "Ana Torres" as never, address: "Av. Cayma 412", place: { district: "Cayma", province: null } };
 
 /** A store that delivers to Cayma for S/ 8.00, a polo of S/ 35.00 and a chat handed over to take its order. */
-async function fixture({ delivery = "one_home", script = [], onWrite, stock = 20n }: Store = {}) {
+async function fixture({ delivery = "one_home", script = [], onWrite, stock = 20n, beforeAnswer }: Store = {}) {
   const companyId = randomUUID() as CompanyId;
   const userId = randomUUID() as UserId;
   const contactId = randomUUID();
@@ -84,7 +85,7 @@ async function fixture({ delivery = "one_home", script = [], onWrite, stock = 20
     await prisma.automaticReplySettings.create({ data: { mode: "takes_order", keyword: "yoyos", switchedOnAt: new Date(start - day) } });
     return seeded;
   });
-  const { sender, sent } = simulatedReplySender(script);
+  const { sender, sent } = simulatedReplySender(script, beforeAnswer);
   const replies = chatRepliesWith({ sender, writeReply: async () => {
     onWrite?.();
     return err({ code: "WRITER_UNAVAILABLE", message: "No AI in tests" });
@@ -744,4 +745,150 @@ test("the internal count keeps each order in the month it was taken", async () =
   const rows = await f.run(() => prisma.$queryRawUnsafe<{ companyId: string }[]>(internalCount));
 
   expect(rows.filter((row) => row.companyId === f.seller.companyId)).toMatchObject([{ month: "2027-01", taken: 3, paid: 1 }]);
+});
+
+test.each([
+  { title: "the saved day has passed", saved: dayFrom(-1) },
+  { title: "the saved day is still to come", saved: dayFrom(3) },
+])("an order shipped with a partial payment gets its closing when the rest is paid: $title", async ({ saved }) => {
+  const { f, orderId } = await totalled();
+  await f.run(() => prisma.order.update({ where: { id: orderId }, data: { scheduledDispatchDate: new Date(saved) } }));
+  await f.run(() => prisma.orderTaking.updateMany({ data: { savedDay: new Date(saved) } }));
+  await f.pay(orderId, 20);
+  await f.run(async () => expect(await orders.ship(orderId, f.seller)).toMatchObject({ success: true }));
+  await f.pay(orderId, 23);
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(textOf(f.sent[1])).toContain("Av. Cayma 412, Cayma.");
+  expect(textOf(f.sent[1])).not.toMatch(/Sale el|preparando/);
+  expect((await f.orderOf(orderId)).scheduledDispatchDate?.toISOString().slice(0, 10)).toBe(saved);
+  await closed(f);
+});
+
+test("an order shipped while its closing is prepared gets it in the next run", async () => {
+  const { f, orderId } = await totalled();
+  await f.run(() => prisma.deliveryOption.updateMany({ data: { dispatchWeekdays: [1, 2, 3, 4, 5, 6, 7], transitDays: 2 } }));
+  await f.run(() => prisma.order.update({ where: { id: orderId }, data: { scheduledDispatchDate: new Date(dayFrom(-1)) } }));
+  await f.run(() => prisma.orderTaking.updateMany({ data: { savedDay: new Date(dayFrom(-1)) } }));
+  await f.pay(orderId, 43);
+  const move = takenOrders.moveDispatchDay;
+  const spy = vi.spyOn(takenOrders, "moveDispatchDay").mockImplementationOnce(async (access, from, to) => {
+    await f.run(async () => expect(await orders.ship(orderId, f.seller)).toMatchObject({ success: true }));
+    return move(access, from, to);
+  });
+  onTestFinished(() => spy.mockRestore());
+
+  await f.advance();
+  expect(spy).toHaveBeenCalled();
+  expect(f.sent).toHaveLength(1);
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(textOf(f.sent[1])).not.toMatch(/Sale el|preparando/);
+  await closed(f);
+});
+
+/** Resolves once some other session waits for a lock that `pid` holds. */
+async function blockedBy(f: Awaited<ReturnType<typeof fixture>>, pid: number) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [waiting] = await f.run(() => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`);
+    if (waiting!.n > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** A change of the order by the seller that the job runs into: it holds the order and, once the job waits for it, touches the taking. */
+async function sellerChange(f: Awaited<ReturnType<typeof fixture>>, orderId: string) {
+  const held = Promise.withResolvers<number>();
+  const blocked = Promise.withResolvers<void>();
+  const done = f.run(() => withinTransaction(async () => {
+    await prisma.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId}::uuid FOR UPDATE`;
+    const [session] = await prisma.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`;
+    held.resolve(session!.pid);
+    await blocked.promise;
+    return touchTakings([orderId as OrderId]);
+  }, { timeout: 15_000 }));
+  void blockedBy(f, await held.promise).finally(blocked.resolve);
+  return { done };
+}
+
+/** Starts the seller's change right after the job's `call`th use of `method`; answers how that change ended. */
+function sellerAfter(f: Awaited<ReturnType<typeof fixture>>, orderId: string, method: "readTakenOrder" | "saveTakenDetails", call: number) {
+  let seller: Awaited<ReturnType<typeof sellerChange>> | undefined;
+  let calls = 0;
+  const real = takenOrders[method] as (...input: unknown[]) => Promise<unknown>;
+  const spy = vi.spyOn(takenOrders, method).mockImplementation((async (...input: unknown[]) => {
+    const result = await real(...input);
+    if (++calls === call) seller = await sellerChange(f, orderId);
+    return result;
+  }) as never);
+  onTestFinished(() => spy.mockRestore());
+  return async () => {
+    expect(seller).toBeDefined();
+    return seller!.done;
+  };
+}
+
+const beside = "a payment at the same time as a notice of its taking does not deadlock";
+
+test.each([
+  { title: "with a notice", arrange: async (f: Awaited<ReturnType<typeof fixture>>) => { f.after(2 * day); } },
+  { title: "without a notice", arrange: async (f: Awaited<ReturnType<typeof fixture>>) => {
+    await f.run(() => prisma.orderTaking.updateMany({ data: { returnedAt: new Date() } }));
+  } },
+])(`${beside}: plan $title`, async ({ arrange }) => {
+  const { f, orderId } = await totalled();
+  await arrange(f);
+  await f.pay(orderId, 43);
+  // The second read is the last one before the plan is written.
+  const seller = sellerAfter(f, orderId, "readTakenOrder", 2);
+  await f.advance();
+
+  expect(await seller()).toMatchObject({ success: true });
+  await closed(f);
+});
+
+test(`${beside}: saving the data`, async () => {
+  const f = await fixture();
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  await f.pay(orderId, 35);
+  const seller = sellerAfter(f, orderId, "saveTakenDetails", 1);
+  await f.advance();
+
+  expect(await seller()).toMatchObject({ success: true });
+  expect(await f.notices("delivery_raised_total")).toHaveLength(1);
+});
+
+test.each([
+  { title: "a message sent", script: [] },
+  { title: "a message refused", script: [{ kind: "not_sent", reason: "refused", retryable: false }] as never },
+])(`${beside}: settling $title`, async ({ script }) => {
+  let seller: Awaited<ReturnType<typeof sellerChange>> | undefined;
+  let orderId = "";
+  const f: Awaited<ReturnType<typeof fixture>> = await fixture({ script, beforeAnswer: async () => { seller = await sellerChange(f, orderId); } });
+  orderId = await f.order();
+  await f.taking({ orderId });
+  await f.advance();
+
+  expect(await seller!.done).toMatchObject({ success: true });
+  expect(await f.messages()).toMatchObject([{ state: expect.not.stringMatching("saved") }]);
+});
+
+test.each([
+  { title: "a stopped taking", arrange: async (f: Awaited<ReturnType<typeof fixture>>) => { f.after(minute); await f.stop(); }, told: 1 },
+  { title: "a seller who took the chat back and approved the payment", arrange: async (f: Awaited<ReturnType<typeof fixture>>) => {
+    await f.run(() => prisma.orderTaking.updateMany({ data: { returnedAt: new Date() } }));
+  }, told: 0 },
+])("giving a paid order up tells an owed closing once: $title", async ({ arrange, told }) => {
+  const { f, orderId } = await totalled();
+  await arrange(f);
+  await f.pay(orderId, 43);
+  await f.run(() => prisma.orderTaking.updateMany({ data: { dueAt: f.clock() } }));
+  await f.giveUp();
+  await f.giveUp();
+
+  expect(await f.notices("closing_not_sent")).toHaveLength(told);
+  expect(await f.takings()).toMatchObject([{ dueAt: null }]);
 });

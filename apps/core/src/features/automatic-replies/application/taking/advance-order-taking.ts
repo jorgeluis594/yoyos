@@ -8,7 +8,7 @@ import { replyRedeliveryMs } from "@core/src/features/automatic-replies/applicat
 import type { BuyerReplyId, SendOutcome } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { ChatLine, ReplyText } from "@core/src/features/automatic-replies/application/write-reply";
 import type { ComposeTakingTextInput, TakingTexts } from "@core/src/features/automatic-replies/application/taking/compose-taking-text";
-import { takeFacts, withoutSaved, type TakeFactsDependencies, type TakingFacts, type TakingQuotes } from "@core/src/features/automatic-replies/application/taking/take-facts";
+import { takeFacts, wasConfirmedByHand, withoutSaved, type TakeFactsDependencies, type TakingFacts, type TakingQuotes } from "@core/src/features/automatic-replies/application/taking/take-facts";
 import type { SavedTakingReply, TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 import { noticeDuringTaking } from "@core/src/features/automatic-replies/domain/plan-reply";
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
@@ -157,12 +157,12 @@ async function saveData(companyId: CompanyId, taking: OrderTaking, stopped: bool
         if (!found.success) return found;
         const fresh = found.data.find(({ id }) => id === used.id) ?? used;
         const data = withoutSaved(fresh.data, used.data, save);
-        const written = await deps.updateTaking(fresh.id, { data, ...(savedDay ? { savedDay } : {}) });
-        if (!written.success) return written;
         if (saved.data.totalRaisedAfterPayment) {
           const told = await deps.recordTeamNotice({ kind: "delivery_raised_total", data: {}, dedupeKey: `delivery_raised_total:${fresh.id}`, orderId, messageId: null });
           if (!told.success) return told;
         }
+        const written = await deps.updateTaking(fresh.id, { data, ...(savedDay ? { savedDay } : {}) });
+        if (!written.success) return written;
         return ok({ ...fresh, data, savedDay: savedDay ?? fresh.savedDay });
       });
       if (!updated.success) return updated;
@@ -204,12 +204,17 @@ const finish = (taking: OrderTaking, deps: AdvanceOrderTakingDependencies) =>
 type FinishReason = "order_cancelled" | "order_paid" | "no_products";
 
 /** The end of a taking whose closing was sent, or could not be: the seller hears it and nothing of the buyer is kept. */
-async function settleClosing(companyId: CompanyId, taking: OrderTaking, replyId: BuyerReplyId, status: ReplyStatus, deps: AdvanceOrderTakingDependencies): Done {
+async function settleClosing(companyId: CompanyId, taking: OrderTaking, replyId: BuyerReplyId, status: ReplyStatus, deps: AdvanceOrderTakingDependencies,
+  beforeEnd?: () => Done): Done {
   const messageId = await noticeMessageOf(taking, null, deps);
   if (!messageId.success) return messageId;
   for (const notice of closingNotices(taking.id, replyId, status.kind)) {
     const told = await deps.recordTeamNotice({ ...notice, orderId: taking.orderId, messageId: messageId.data });
     if (!told.success) return told;
+  }
+  if (beforeEnd) {
+    const done = await beforeEnd();
+    if (!done.success) return done;
   }
   const ended = await finish(taking, deps);
   if (!ended.success) return ended;
@@ -277,13 +282,14 @@ async function planAndWrite(companyId: CompanyId, taking: OrderTaking, facts: Ta
     if (!current.success) return current;
     if (!current.data) return ok(null);
     const plan = facts && planTaking(facts.state);
-    if (facts?.state.closing) {
-      const marked = await deps.markPaid(current.data.id, deps.clock());
-      if (!marked.success) return marked;
-    }
+    // A notice of an order locks it, so it is written before the taking.
     if (plan) {
       const told = await recordNotices(current.data, plan, facts.newestMessageId, deps);
       if (!told.success) return told;
+    }
+    if (facts?.state.closing) {
+      const marked = await deps.markPaid(current.data.id, deps.clock());
+      if (!marked.success) return marked;
     }
     if (plan?.step.kind === "write") return ok({ taking: current.data, plan, finished: null });
     if (plan?.step.kind === "end") {
@@ -417,14 +423,13 @@ async function settle(input: AdvanceChat, taking: OrderTaking, claimed: Claimed,
       const confirmed = await deps.settleReply(claimed.id, { state: "in_doubt", sendStartedAt: claimed.mark }, status, now);
       if (!confirmed.success) return confirmed;
     }
-    if (status.kind === "sent" || status.kind === "in_doubt") {
-      const first = await deps.markFirstSent(taking.id, now);
-      if (!first.success) return first;
-    }
+    // After the notices, which lock the order.
+    const markFirst = async (): Done => status.kind === "sent" || status.kind === "in_doubt" ? deps.markFirstSent(taking.id, now) : ok(null);
     if (claimed.purpose === "closing") {
       deps.log[status.kind === "sent" ? "info" : "warn"]({ event: "buyer_reply_settled", companyId: input.companyId, takingId: taking.id, replyId: claimed.id,
         purpose: claimed.purpose, state: status.kind, reason: status.kind === "not_sent" ? status.reason : undefined }, "buyer_reply_settled");
-      return settleClosing(input.companyId, taking, claimed.id, status, deps);
+      // Another run settled it: what it ends in was already done there.
+      return moved.data ? settleClosing(input.companyId, taking, claimed.id, status, deps, markFirst) : markFirst();
     }
     if (moved.data && status.kind !== "sent") {
       // The handover tried a number the provider stopped: the seller hears why nothing started.
@@ -436,6 +441,8 @@ async function settle(input: AdvanceChat, taking: OrderTaking, claimed: Claimed,
     }
     deps.log[status.kind === "sent" ? "info" : "warn"]({ event: "buyer_reply_settled", companyId: input.companyId, takingId: taking.id, replyId: claimed.id, purpose: claimed.purpose, state: status.kind,
       reason: status.kind === "not_sent" ? status.reason : undefined }, "buyer_reply_settled");
+    const first = await markFirst();
+    if (!first.success) return first;
     const due = await deps.updateTaking(taking.id, { dueAt: now });
     return due.success ? ok(null) : due;
   });
@@ -523,9 +530,20 @@ export async function advanceOrderTaking(input: AdvanceChat, deps: AdvanceOrderT
   return published.success ? advanced : published;
 }
 
+/** A returned or stopped taking of a paid order owes its closing, unless the seller took the chat back and confirmed the payment by hand. */
+async function tellClosingOwed(companyId: CompanyId, taking: OrderTaking, deps: AdvanceOrderTakingDependencies): Done<unknown> {
+  if (!taking.orderId) return ok(null);
+  const read = await deps.capabilities.readTakenOrder(taking.orderId, { companyId });
+  if (!read.success) return read;
+  if (read.data?.payment.status !== "paid" || (taking.returnedAt !== null && wasConfirmedByHand(read.data.order))) return ok(null);
+  const messageId = await noticeMessageOf(taking, null, deps);
+  if (!messageId.success) return messageId;
+  return deps.recordTeamNotice({ kind: "closing_not_sent", data: {}, dedupeKey: `closing_not_sent:${taking.id}`, orderId: taking.orderId, messageId: messageId.data });
+}
+
 /**
  * The job ran out of retries and the seller is told: of a saved message that did not leave, or may have, and of each taking in progress that was due
- * and had none saved, once per handover.
+ * and had none saved, once per handover; and of a closing a returned or stopped taking owes.
  */
 export async function giveUpOnTaking(input: AdvanceChat, deps: AdvanceOrderTakingDependencies): Done {
   return deps.transaction(async (): Done => {
@@ -551,6 +569,10 @@ export async function giveUpOnTaking(input: AdvanceChat, deps: AdvanceOrderTakin
     }
     if (saved.data && taking) {
       const told = await tellNotSent(taking, saved.data.id as BuyerReplyId, deps);
+      if (!told.success) return told;
+    }
+    for (const owed of found.data.filter((other) => !isInProgress(other, settings.data) && other.dueAt !== null && other.dueAt.getTime() <= dueBy)) {
+      const told = await tellClosingOwed(input.companyId, owed, deps);
       if (!told.success) return told;
     }
     // Nothing of the chat stays due at once: the next message or handover brings it back. One without an order still has to end.
