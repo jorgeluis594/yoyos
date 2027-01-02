@@ -91,14 +91,14 @@ Every use case runs in the context of the company. Persistence failures are `PER
 
 1. Leave out Yoyos's own message (`isOwnMessage`, 6), history, and a message whose `receivedAt` is before the option was chosen.
 2. No keyword as a whole word (`hasKeyword`, 6): if the chat has an unfinished taking, step 6 with `returned`. No AI.
-3. With the keyword: `readHandover` over the message, the state of the purchase and the **handover context**. It answers `handsOver: yes | no | unsure` and the buyer's data (5.2). The context is:
+3. With the keyword: `readHandover` over the message, the state of the purchase and the **handover context**. It answers `handsOver: yes | no | unsure`, the buyer's data (5.2) and the buyer's `language: es | pt | other`. The context is:
    - the buyer's last 40 messages, unmasked, and up to 10 messages of the store among them, which only help to understand and never give data;
    - from 48 hours before. If the chat had another order or taking in that time, not before the first message of the current purchase, nor before `finishedAt` of the earlier taking. An earlier purchase can go on giving its address after its capture, so its payment does not mark the end of its data;
    - at most 24,000 characters, the limit of the reader's stages; the oldest go first.
 4. `no`: like a message without keyword. `unsure`: the same, plus the notice `handover_unclear`.
 5. `yes`: read the purchase and decide with `decideHandover(facts)` (6): `start` or `refuse { reason }`.
 6. One transaction: chat lock; stop if the message already has an outcome; write.
-   - `start`: insert the taking, or continue the unfinished one of this purchase, returned or stopped: `returnedAt` is cleared, and the new `handedOverAt` ends the stop. Set `handoverMessageId`, `handedOverAt` and `dueAt = now`; merge the data; record outcome `handed_over`. With an unrecognized product, notice `started_without_product`.
+   - `start`: insert the taking, or continue the unfinished one of this purchase, returned or stopped: `returnedAt` is cleared, and the new `handedOverAt` ends the stop. Set `handoverMessageId`, `handedOverAt` and `dueAt = now`; merge the data, with `language` when it is `es` or `pt`; record outcome `handed_over`. With an unrecognized product, notice `started_without_product`.
    - `refuse`: outcome `not_handed_over` and notice `handover_refused` with the reason. If the taking existed, it stays as it was, returned.
    - `returned`: `returnedAt = now` on the unfinished takings of the chat handed over before this message; saved messages not yet marked as started become `cancelled`. If the current handover has not sent anything, notice `seller_wrote_first`.
 7. After the commit, `buyer_reply_due`.
@@ -162,6 +162,8 @@ For the unfinished takings of the chat, oldest first, and with **one message per
 1. **Save data.** Outside any lock, `resolveDelivery(data, coverage)` (6) finds the district and `quoteForChat` gives home options, agencies in the checkout's order, pickup, each with its total. When the name or a whole delivery is new, `saveTakenDetails` (5.5). Then `completeTakenOrder` (5.5), also when it was the seller who completed the order in the web. This step runs for a returned taking; for a stopped one, only `completeTakenOrder`.
 2. **Plan**, with the chat lock: load taking, order, pendings, turns, messages of the taking and setting, and call `planTaking` (6). Write its notices, close or hold the turns, set `dueAt` for a wait, and `finishedAt` for an end. If there is nothing to write, stop.
 3. **Write** without a transaction: `composeTakingText` (the AI with its check, or the fixed text). The closing is always fixed.
+   - **Several home options** are a datum, `delivery_option`, asked with their list, also after a capture; the buyer gives it by touching a row, and the words never repeat it while the list is there. Without a quote it is assumed missing when the district is known and nothing was chosen. If it is the only thing missing and no total was said, the total goes out at once.
+   - **Language:** the last one read from a message of the buyer; before that, `data.language` from the handover; without it, the country's.
 4. **Save** the `BuyerReply` with its purpose and options, with the chat lock. `BuyerReply_saved_chat_key`, which exists, allows one message waiting per chat: a run that finds one delivers it instead of writing, and the other takings stay due.
 5. **Send** with `deliverReply`, extracted from `advanceChatReplies` without changing it: last look, `sendStartedAt` committed, port, settle. The last look of a taking plans again on current data: another step, a returned or stopped taking, more than 24 hours or missing stock cancel the message; a different content is rewritten with the fixed text.
 6. **Settle.** `sent` or `in_doubt` count for the limit. `not_sent` does not, records `reply_not_sent` (or `closing_not_sent`), and the same step is not tried again until the buyer writes or the seller hands over.
@@ -176,7 +178,7 @@ For the unfinished takings of the chat, oldest first, and with **one message per
 | Expired | Ends at that moment |
 | Declined, by the buyer or by the seller | Writes nothing while no product is left, and ends at the same moment, which is also the limit to undo a decline. If the choice is undone, or the buyer asks for another product before, it goes on with its data |
 
-`dueAt` holds that moment when nothing is due sooner, so the minute job ends the taking without waiting for a message. **Nobody moves it from the app:** declining, undoing a decline and «Preguntar» call nothing. Every run on a taking without an order calculates the end again, with the chat lock, from the pendings alive and the ones the seller declined and can still undo (`PendingResolution.pendingsBefore`). If it is later, the run only moves `dueAt`; with none of them, the `dueAt` it has stands. After an undo, Yoyos goes on with the buyer's next message.
+`dueAt` holds that moment when nothing is due sooner, so the minute job ends the taking without waiting for a message. **Nobody moves it from the app:** declining, undoing a decline and «Preguntar» call nothing. Every run on a taking without an order calculates the end again, with the chat lock: a pending's life (`pendingTtlMs`) after the later of the handover and the last change of the pendings alive and of the ones the seller declined and can still undo (`PendingResolution.pendingsBefore`). The stored `dueAt` is not part of it, so the minute job moves every due taking, with or without an order, and a failing one is not due forever. When a job gives a chat up, a taking without an order is due again after that life. After an undo, Yoyos goes on with the buyer's next message.
 
 The taking is not deleted: its messages stay as they were sent, and the constraints of `BuyerReply` hold.
 
@@ -303,6 +305,7 @@ export type TakenData = Readonly<{
   place: Readonly<{ district: string; province: string | null }> | null;
   address: string | null; agencyWords: string | null;
   chosen: Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null }> | null;
+  language: "es" | "pt" | null;
 }>;
 export type TakingPurpose = "data" | "total" | "still_missing" | "closing";
 export type OutgoingMessage =
