@@ -261,7 +261,7 @@ test("the audios of the buyer and the seller are stored with their files, once, 
   fake.script.override = (request) => request.path.endsWith("/audio-1") ? { kind: "status", status: 500 } : null;
   expect(await bring(due()[0]!)).toMatchObject({ success: false, error: { retryable: true } });
   expect((await messages())[0]).toMatchObject({ audioMediaId: "audio-1", audioKey: null });
-  fake.script.override = null;
+  fake.script.override = () => null;
   const before = stored.size;
   for (const payload of due()) expect(await bring(payload)).toEqual(ok(undefined));
   const [first, second, written] = await messages();
