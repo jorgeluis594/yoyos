@@ -12,3 +12,9 @@ export const formatAmount = (money: Readonly<{ amount: number; currency: string 
 export const valueText = (value: DiscountValue, language: string, t: TFunction) => value.kind === "percent"
   ? t("discounts.percentValue", { percent: value.percent })
   : t("discounts.amountValue", { amount: formatAmount(value.amount, language) });
+
+export type DiscountReach = Readonly<{ kind: "products" | "zones"; count: number } | { kind: "all_zones" }>;
+
+/** «3 productos», «1 zona» or «Todas las zonas». */
+export const reachText = (reach: DiscountReach, t: TFunction) => reach.kind === "all_zones" ? t("discounts.reach.allZones")
+  : t(reach.kind === "products" ? "discounts.reach.products" : "discounts.reach.zones", { count: reach.count });

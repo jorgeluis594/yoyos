@@ -16,7 +16,7 @@ test("a lost answer is saved when core has what was sent, not saved when nothing
 });
 
 test("the list shows active, scheduled, switched off and ended, the newest first within each", () => {
-  const row = (id: string, day: number): ListedDiscount => ({ kind: "promotion", id, startsOn: "2026-12-20", endsOn: null, switchedOff: false, createdAt: new Date(day) });
+  const row = (id: string, day: number): ListedDiscount => ({ kind: "promotion", id, name: id, startsOn: "2026-12-20", endsOn: null, switchedOff: false, createdAt: new Date(day) });
   const states = { old: "active", new: "active", later: "scheduled", off: "off", done: "ended" } as const;
   const rows = [row("done", 9), row("off", 8), row("old", 1), row("later", 7), row("new", 2)];
   expect(orderDiscounts(rows, (found) => states[found.id as keyof typeof states]).map((found) => found.id)).toEqual(["new", "old", "later", "off", "done"]);
