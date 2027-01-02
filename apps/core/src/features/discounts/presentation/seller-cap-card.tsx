@@ -126,7 +126,7 @@ function CapDialog({ cap, onClose, onSaved, onVerified }: Readonly<{
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent closeLabel={t("discounts.cap.close")} aria-describedby={undefined}>
-      <DialogHeader><DialogTitle>{t("discounts.cap.title")}</DialogTitle></DialogHeader>
+      <DialogHeader className="pr-10"><DialogTitle>{t("discounts.cap.title")}</DialogTitle></DialogHeader>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field data-invalid={Boolean(message)}>
           <FieldLabel htmlFor="seller-cap">{t("discounts.cap.label")}</FieldLabel>
