@@ -1133,8 +1133,7 @@ model Order {
   // Built in SQL as (companyId, registerShiftId) WHERE registerShiftId IS NOT NULL (migration add_order_register_shift_index); Prisma cannot declare the WHERE, so it is a plain index here.
   @@index([companyId, registerShiftId])
   @@index([companyId, branchId, createdAt(sort: Desc), id])
-  // Built in SQL as a partial index WHERE voucherNumber IS NOT NULL (migration add_order_voucher_unique_index). The index of the document of who
-  // collects, over an expression of `delivery` (migration add_order_recipient_document_index), cannot be declared here.
+  // Built in SQL as a partial index WHERE voucherNumber IS NOT NULL (migration add_order_voucher_unique_index).
   @@unique([companyId, voucherCourierId, voucherNumber])
 }
 

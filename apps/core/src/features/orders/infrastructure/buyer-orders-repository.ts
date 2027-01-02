@@ -114,7 +114,7 @@ export async function findOrdersAwaitingVoucher(chatId: ChatId, courierIds: read
 /**
  * The orders a voucher is decided over, in `id` order, which is the order they are locked in: of the chat, of the contact's customer or with
  * this document of who collects, in-store sales aside, not cancelled, and not sent or marked without a voucher since `since`. Each origin is its own
- * query, so each one uses its index.
+ * query, so the ones of the chat and the customer use their index.
  */
 export async function findVoucherCandidates(chatId: ChatId, contactId: ContactId, document: string | null, since: Date):
   Promise<Result<readonly VoucherCandidate[], PersistenceError>> {
@@ -125,7 +125,8 @@ export async function findVoucherCandidates(chatId: ChatId, contactId: ContactId
       OR ("voucherNumber" IS NULL AND COALESCE("shippedAt", "deliveredAt") >= (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')))`;
     const origins = [Prisma.sql`"chatId" = ${chatId}::uuid`,
       ...(contact?.customerId ? [Prisma.sql`"customerId" = ${contact.customerId}::uuid`] : []),
-      // The expression and the condition of `Order_companyId_recipientDocument_idx`.
+      // No index serves this one: row security keeps its functions out of any index condition. The expression is what finds a document written
+      // with spaces or punctuation, as the decision compares it.
       ...(document ? [Prisma.sql`"delivery" ->> 'method' = 'agency'
         AND upper(regexp_replace("delivery" #>> '{recipient,identity,document}', '[^[:alnum:]]', '', 'g')) = ${comparableDocument(document)}`] : [])];
     const rows = await prisma.$queryRaw<{ id: string; number: bigint }[]>`${Prisma.join(

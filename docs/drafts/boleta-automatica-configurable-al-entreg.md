@@ -368,6 +368,7 @@ Orders from before this version have none of it, and nothing is filled in.
 9. The order has a rejected boleta when it is delivered: no other goes out and the seller is notified. With one «Emitida», nothing and no notice.
 10. Issuing fails for all its retries: the order is still «Completado», shows «No se pudo emitir la boleta.» and the seller is notified.
 11. An in-store sale charged with «Sin comprobante» issues nothing.
+
 Criteria 12 to 16 are pending on the reading of Shalom's vouchers (founder, 2027-01-01): until then **Marcar enviado** stays manual.
 
 12. The seller sends the voucher of Pedido #1042, with the same DNI and agency: «Enviado», with «por el voucher de Shalom».
