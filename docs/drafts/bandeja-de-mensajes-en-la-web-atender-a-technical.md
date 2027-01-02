@@ -128,7 +128,7 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 | A history row that arrives again as new | Raised to its time | As a new one | As a new one |
 | `UnshownMessage`, inserted once | Raised to its time | +1 | — |
 
-**Copies of Yoyos's messages.** For each outgoing row that is stored for the first time, or that arrives again as new, both use cases ask `isCopyOfReply(row)` before recording the activity. It calls `findOwnMessages(chatId, receivedAt - ownCopyMinutes)` and `isOwnMessage`, given the WhatsApp id of the row, so a copy that arrives before the external id is saved is recognized too. If it is one, the row takes `copyOfReply = true` and nothing of `Chat` moves. The row is still released and published, and `automatic-replies` ignores it as today. `chats` imports only the repository function and the pure rule, which import nothing of `chats` but types, so there is no cycle.
+**Copies of Yoyos's messages.** For each outgoing row that is stored for the first time, or that arrives again as new, both use cases ask `isCopyOfReply(row)` before recording the activity. It calls `findOwnMessages(chatId, receivedAt - ownCopyMinutes)` and `isOwnMessage`, given the WhatsApp id of the row, so a copy that arrives before the external id is saved is recognized too. If it is one, the row takes `copyOfReply = true` and nothing of `Chat` moves. The row is still released and published, and `automatic-replies` ignores it as today. The use cases of `chats` receive this as a dependency. Only its wiring files, `chats/{register-provider-messages,store-mobile-message}.ts`, import the repository function and the pure rule, which import nothing of `chats` but types, so there is no cycle.
 
 `providerMessageOf` gains a content `{ type: "unshown", kind }` for incoming messages that are not history. The kind is `audio`, `video`, `sticker`, `document`, `location`, `contact` or `other`. Groups, reactions, edits, deletions and notices of the number itself stay dropped and counted, and so does everything outgoing. `firstIncomingAt` is kept as for any buyer message. Nothing is published for them.
 
@@ -553,6 +553,7 @@ Its use cases, its domain and its tables are not touched. Its T5 added no migrat
 - **Assumption:** edits and deletions arrive with a type of their own. If one arrives as an unsupported message, it would add a line; T1 checks it with a real number.
 - **During the deploy,** a message stored by the earlier version between the migration and the start of the new one is in its chat, but it does not move it up or count as unread until the next message. The second fill of 7.1, run by whoever deploys, corrects it. The notices on the phone do not depend on this.
 - **Load:** an open screen makes three reads every 4 seconds. With 20 people it is 15 per second. If it stops being enough, the list and the conversation can share one answer of «nothing changed» without touching the contract.
+- **Equal text within 10 minutes:** while a message of Yoyos has no external id, the same text written by the seller on the phone is taken as its copy. It is not shown apart and does not mark the chat as read. It is the limit of the existing rule, and the text is on screen once.
 - **List over 990 chats:** older chats are found by search.
 - **Phone clocks:** a message of a linked phone with a wrong clock is placed by `LEAST(sentAt, receivedAt)`, never in the future.
 - Left out: a socket, a sweep of stuck sends (6.1 makes it unnecessary), and the removal of photos whose message was never sent, as for any abandoned upload.
@@ -681,9 +682,18 @@ T5 and T6 both touch `app/routes/messages.tsx` and `inbox.spec.ts`. T5 merges fi
 
 The 32 acceptance criteria of the product document on the whole branch, the manual checks of section 14 with a real number, and the installed app against this server: chats, orders, pendings and the order link work as before. The description of the final pull request carries the second fill of 7.1 and says that whoever deploys runs it. The permanent documents `whatsapp.md`, `automatic-replies.md`, `message-to-order.md`, `checkout.md`, `order-view.md`, `orders.md` and `access.md` take the rules, a new `inbox.md` takes the screen, and both drafts are deleted.
 
-## 17. Questions
+## 17. Questions decided by the review gate
 
-None open. Every point that changes what the founder sees was closed in the product document.
+To be confirmed by the founder in the final pull request. The design left no question open for the founder; these are the points the gate raised.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| 1. Where is it kept that a sale saved from the chat resolved a pending? | In a table of its own, `SavedPending` (5.10, 7.4) | Design reviewer, approved by the coordinator | The earlier version reads the choices of a chat with every buyer message and fails for good on a kind it does not know, in a deploy or after a rollback | A new kind in `PendingResolution` |
+| 2. What happens when a message written by Yoyos comes back as a copy? | It is recognized when stored, never marks the chat as read and is not shown (5.4, 7.5) | Design reviewer, approved by the coordinator | The product says that what Yoyos writes never marks the chat as read | Assuming that the provider never sends it back |
+| 3. What does opening a chat mark as read? | Everything it had received, by reception (5.2, 5.3) | Design reviewer, approved by the coordinator | The mark and the count need the same order, or a message delivered late keeps an opened chat unread | Up to the newest message of the page |
+| 4. From when do the 5 minutes of a message that waits count? | From its turn (5.7) | Design reviewer, approved by the coordinator | Several slow photos would expire the last ones without an attempt | From when it was accepted |
+| 5. Who completes the data of the chats after the deploy? | Whoever deploys, with the statements in the final pull request (7.1) | Design reviewer, approved by the coordinator | The earlier version stores messages during the deploy, and the step had no owner | Leaving it without an owner |
+| 6. Is it accepted that the seller's same text, within 10 minutes of a message of Yoyos without an external id, is taken as its copy? | Yes, as a known limit (15) | Design reviewer, approved by the coordinator | It is rare and the text is on screen once | None raised |
 
 **Decided unless objected:**
 
@@ -698,3 +708,9 @@ None open. Every point that changes what the founder sees was closed in the prod
 - The list loads up to 990 chats; older ones are found by search.
 - Only the newest 30 messages of the open chat update their state live; older ones do when the chat is opened again.
 - A message that arrives in the minutes of the deploy is kept, but its chat may not go up or show as unread until the next message or the second fill.
+
+The gate made no objection to this list.
+
+## 18. Deferred items
+
+None with real risk of loss, duplication or blocking. Improvements only, without a task: one shared answer of «nothing changed» for the reads of the screen if the load grows, and the removal of photos uploaded for a message that was never sent (15).
