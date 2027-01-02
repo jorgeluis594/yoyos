@@ -23,6 +23,7 @@ order paid, edited, cancelled ────────┘                       
 | One queue | The existing `buyer_reply_due { companyId, chatId }`, ordered by chat. Its handler calls `advanceOrderTaking`, which returns at once for a chat without an unfinished taking, and then `advanceChatReplies`, unless a taking is in progress, that is, unfinished and not stopped. The two can never write to one chat at once |
 | One table of messages | `BuyerReply` also holds the messages of a taking. Its key becomes `id`, `messageId` is null for a message that answers no buyer message (the first, a new total, the closing), and `purpose` tells which of the two shapes `content` has |
 | State | Only facts are stored (`handedOverAt`, `returnedAt`, `finishedAt`); «taking», «under review», «partly paid» and «stopped» are derived from the order and the setting. Two copies of one state cannot disagree |
+| Option in force | One pure function, `settingsInForce(saved, attendsSince)`, gives every reader the option that acts: nothing saved is «Solo toma el pedido», and a saved «Atiende solo» without the feature `automatic_replies` too. It is derived on reading: no job, no write, and no other check of the feature. Founder, 02/01/2027 |
 | Change of option | No write on the takings. A taking is **stopped** when the option in force is not «Solo toma el pedido», or was chosen after its last handover. A new handover moves `handedOverAt`, and the taking goes on with the messages already used |
 | Step by state | `planTaking(state)` is a pure function that returns the next step. The job can run any number of times: with the same state it returns the same step, and a step already done is not returned |
 | Changes of the order | The transaction that changes an order marks its taking as due in one statement, and the queue is told after the commit. The minute job that exists recovers a lost publication. No new domain event and no list of publishers that the closing depends on |
@@ -86,10 +87,10 @@ Every use case runs in the context of the company. Persistence failures are `PER
 
 `applyChatMessage` replaces the early exit of an outgoing message by one capability, `onSellerMessage(message)`. With the option off, or with neither an unfinished taking nor the keyword, it answers `ignored` after one read and today's `skipped` stands.
 
-- **Input:** the stored outgoing message. **Deps:** `findSettings`, `findFeatureSwitchedOnAt`, `findUnfinishedTakings(chatId)`, `findOwnMessages(chatId)`, `readHandoverContext(chatId, purchase)`, `readHandover(input, signal)`, `readPurchase(chatId)` (orders), `startConditions()`, `transaction`, `lockContact`, `saveTaking`, `recordOutcome`, `recordTeamNotice`, `publishReplyDue`.
+- **Input:** the stored outgoing message. **Deps:** `findSettings` (the settings in force), `isConnected`, `findUnfinishedTakings(chatId)`, `findOwnMessages(chatId)`, `readHandoverContext(chatId, purchase)`, `readHandover(input, signal)`, `readPurchase(chatId)` (orders), `startConditions()`, `transaction`, `lockContact`, `saveTaking`, `recordOutcome`, `recordTeamNotice`, `publishReplyDue`.
 - **Output:** `ignored | returned | handed_over | not_handed_over { reason }`. A reading that fails is retryable; after the retries the existing dead letter records `failed` and its notice.
 
-1. Leave out Yoyos's own message (`isOwnMessage`, 6), history, and a message whose `receivedAt` is before the option was chosen.
+1. Leave out Yoyos's own message (`isOwnMessage`, 6), history, and a message whose `receivedAt` is before the option was chosen; without a date the option is in force since the beginning. With the keyword and no connected number, answer `ignored`: no AI, no taking, no notice.
 2. No keyword as a whole word (`hasKeyword`, 6): if the chat has an unfinished taking, step 6 with `returned`. No AI.
 3. With the keyword: `readHandover` over the message, the state of the purchase and the **handover context**. It answers `handsOver: yes | no | unsure` and the buyer's data (5.2). The context is:
    - the buyer's last 40 messages, unmasked, and up to 10 messages of the store among them, which only help to understand and never give data;
@@ -280,7 +281,18 @@ A `list_reply` enters as an incoming text whose text is the title, with `chosenO
 
 ### 5.13 `changeReplySettings` (automatic-replies, changed)
 
-`{ kind: "mode", mode, keyword? }`, `{ kind: "keyword", keyword }` or `{ kind: "pause", minutes }`. Availability is per mode: `takes_order` needs a connected number; `attends` needs also the store link. `off` is always accepted. Changing the mode sets `switchedOnAt` (null for `off`); choosing the one in force changes nothing. It writes nothing on takings: they are stopped by the rule of section 2, and messages not yet sent are cancelled at their last look. The keyword chosen first is the one the screen shows, so it follows the language of the interface; it is kept when another option is chosen.
+`{ kind: "mode", mode, keyword? }`, `{ kind: "keyword", keyword }` or `{ kind: "pause", minutes }`. Availability is per mode: `takes_order` needs a connected number, and says `disconnected` when the business had one and `not_connected` when it never did; `attends` needs also the feature `automatic_replies` and the store link. Without the feature `modes` has no `attends` and choosing it is rejected (`FEATURE_OFF`). `off` is always accepted. Changing the mode sets `switchedOnAt` (null for `off`); choosing the one in force changes nothing, so a saved `attends` without the feature stays saved. It writes nothing on takings: they are stopped by the rule of section 2, and messages not yet sent are cancelled at their last look. The keyword chosen first is the one the screen shows, so it follows the language of the interface; it is kept when another option is chosen. While none is saved, both default words act (`defaultKeywords` in `shared/reply-keyword.ts`, used by the server and both screens; coordinator, 02/01/2027).
+
+`settingsInForce(saved, attendsSince)`, where `attendsSince` is when the feature was switched on:
+
+| Saved | In force |
+| --- | --- |
+| Nothing | `takes_order`, `switchedOnAt` null, no keyword, default pause |
+| `attends`, feature on | `attends`, since the later of the two dates |
+| `attends`, no feature | `takes_order`, with the saved date |
+| Any other | As saved |
+
+The count, the chat replies, the page and the settings do not ask for the feature; `settings.manage` stays.
 
 ### 5.14 `readMessageCount` (messaging-connection, new)
 
@@ -324,7 +336,7 @@ export type PlannedTaking = Readonly<{ step: TakingStep; notices: readonly TeamN
 | `isOwnMessage(message, replies)` | Equal external id, whatever the state of the message, or equal text to one whose send started up to 10 minutes before and has no external id yet. It covers the copy that arrives before Meta's answer is saved. `findLastSellerMessageTime` leaves out the same ones, so a message that failed after being accepted does not count as the seller's |
 | `decideHandover(facts)` | Pure: `start` or the first reason that applies, in the order of the product's table |
 | `takingOf(takings, purchase)` | Which taking a message belongs to: the one of the open order or the open pendings; otherwise the last handed over that is unfinished |
-| `isStopped(taking, settings)` | The mode is not `takes_order`, or `switchedOnAt > handedOverAt` |
+| `isStopped(taking, settings)` | The mode is not `takes_order`, or `switchedOnAt > handedOverAt`; a null `switchedOnAt` with `takes_order` stops nothing |
 | `takingStateOf(taking, order, settings)` | «taking», «under review», «partly paid», «returned», «stopped», «finished», for logs and rules |
 | `resolveDelivery(data, coverage)` | District `covered`, `several` (asks the province), `not_covered` or `unknown`; agency by its words, one, several or none |
 | `missingOf(taking, purchase, offers)` | Ordered list of what is missing. After a capture: the name and everything the order needs to hold its delivery, that is, method, district, address, agency, the document of who collects, and name and phone of another recipient; without an order, also the options of the product |
@@ -375,7 +387,7 @@ Migrations follow [the migrations skill](../../.agents/skills/database-migration
 
 | Table | Change |
 | --- | --- |
-| `AutomaticReplySettings` | `mode VARCHAR(20) NOT NULL DEFAULT 'off'`, filled with `attends` where `switchedOnAt` is not null; `keyword VARCHAR(30)` nullable. `CHECK`: a known mode, and `off` exactly when `switchedOnAt` is null |
+| `AutomaticReplySettings` | `mode VARCHAR(20) NOT NULL DEFAULT 'off'`, filled with `attends` where `switchedOnAt` is not null; `keyword VARCHAR(30)` nullable. `CHECK`: a known mode, and `off` exactly when `switchedOnAt` is null. A later migration (T8) makes the default `takes_order`, turns the `off` rows of that moment into `takes_order` with a null date, and replaces the `CHECK`: `off` has no date, `attends` has one, `takes_order` admits both |
 | `BuyerReply` | Primary key `id`. `messageId` nullable; unique `(companyId, messageId)` stays, so one buyer message never has two answers. `takingId`, `purpose VARCHAR(20)`, `options JSONB`, `deliveredAt`, `readAt`. `CHECK`: `messageId` or `takingId`; `purpose` exactly with `takingId`. Partial unique `(companyId, takingId)` where `purpose = 'closing' AND state <> 'cancelled'`: one closing. Foreign key to `OrderTaking` with `ON DELETE CASCADE`: a taking is deleted only with its chat or its business |
 | `BuyerReply`, existing constraints | `BuyerReply_reason_matches_state` is replaced by one that also admits `monthly_limit` for `not_sent`. `BuyerReply_sentAt_when_sent`, `BuyerReply_sent_has_external_id` and `BuyerReply_saved_chat_key` stay as they are, and the rules above respect them |
 | `BuyerReplyReason` | New value `monthly_limit` |
@@ -400,7 +412,7 @@ Migrations follow [the migrations skill](../../.agents/skills/database-migration
 
 | Contract | Change |
 | --- | --- |
-| `GET /api/automatic-replies/settings` and the answer of `PUT` | `on` and `availability` give way to `mode: "off" \| "takes_order" \| "attends"`, `modes: { takes_order, attends }`, each `available \| not_connected \| store_link_required`, and `keyword: string \| null` (null: never saved, the screen shows its default). `pauseMinutes` stays |
+| `GET /api/automatic-replies/settings` and the answer of `PUT` | `on` and `availability` give way to `mode: "off" \| "takes_order" \| "attends"`, `modes: { takes_order, attends? }` (`attends` only with the feature), each `available \| not_connected \| disconnected \| store_link_required`, and `keyword: string \| null` (null: never saved, the screen shows its default). `pauseMinutes` stays |
 | `PUT` | `change`: `{ kind: "mode", mode, keyword }` (`keyword` only and always with `takes_order`), `{ kind: "keyword", keyword }`, `{ kind: "pause", minutes }`. `switch` disappears |
 | Errors | `INVALID_KEYWORD` (400) is added; the rest stay |
 | `GET /api/automatic-replies/message-count` (new) | `{ version, count: null \| { sent, free: 1000, stopped } }`; 403, 503. Separate, so that its failure does not hide the setting |
@@ -645,6 +657,7 @@ Wave 2   T1 setting and count on screen      │ T2 order data, capture and OCR
 Wave 3   T3 handover and reading             │ T4 sending through Meta and counter   (after R3 and R5)
 Wave 4   T5 conversation up to the total     │ T6 notices to the team                (after R2)
 Wave 5   T7 closing, E2E and documents       (after T4 and T5)
+         T8 savings mode for every business │ beside T5; T7 starts after both
 ```
 
 8 tasks, at most 2 at once. Not fewer: T0 frees two tasks that run together; T1 (setting, web and app screens), T2 (orders, payments, images), T4 (Meta) and T6 (notifications and app) are different areas; T3, T5 and T7 are three flows of the taking, one after another: reading, about 1,500 lines with tests; conversation, about 1,300; closing with the changes of the order, about 1,000. Together, any two pass the limit of 1,500, and money and message limit are reviewed apart.
@@ -721,7 +734,7 @@ Every task has its strings in the es and pt catalogs and uses the existing compo
 
 ### T3. Handover and reading
 
-**Scope:** 5.1, 5.2, 5.3; the stage versions; `recordTaking`; `attachOrder` with its calls in `applyChatMessage` and `resolvePending`; the handler of `buyer_reply_due` with both use cases and the change between modes; what the traces keep; records of its notices. Until T5, `advanceOrderTaking` only ends stopped takings and leftovers, gives the turns of a taking today's notice, closes them and clears `dueAt`; it writes nothing to the buyer. The feature is off for every business, so nobody sees that step.
+**Scope:** 5.1, 5.2, 5.3; the stage versions; `recordTaking`; `attachOrder` with its calls in `applyChatMessage` and `resolvePending`; the handler of `buyer_reply_due` with both use cases and the change between modes; what the traces keep; records of its notices. Until T5, `advanceOrderTaking` only ends stopped takings and leftovers, gives the turns of a taking today's notice, closes them and clears `dueAt`; it writes nothing to the buyer. No business has a connected number, so nobody sees that step.
 **Out of scope:** writing to the buyer (T5); pushing the notices (T6); entry of `chosenOption` (T4).
 **Acceptance criteria:**
 1. With simulated answers, product criteria 2, 3, 8, 16, 18, 19, 25, 26, 27, 33 and 38, up to what is saved and noticed.
@@ -805,12 +818,31 @@ Every task has its strings in the es and pt catalogs and uses the existing compo
 **Review:** own — payments and stock transactions, one closing.
 **Depends on:** T4, T5. The notices are recorded without T6 and pushed with it.
 
+### T8. Savings mode for every business; «Atiende solo» behind its feature
+
+Founder decision of 02/01/2027.
+
+**Scope:** 5.13 with `settingsInForce` used by every reader; the additive migration of section 7; the entry, page, API and app screen without the feature; «Atiende solo» only with it; the connected-number check of the handover; the notices, chat replies and count without the feature.
+**Out of scope:** switching `official_whatsapp` on; what a taking writes (T5, T7); evaluations with real AI.
+**Acceptance criteria:**
+1. Product criteria 41 to 43.
+2. A saved «Apagado» stays off. A business on «Atiende solo» without the feature shows and behaves as «Solo toma el pedido», and is on «Atiende solo» again with the feature, without any write.
+3. Choosing «Atiende solo» without the feature is rejected with `FEATURE_OFF` and its text in es and pt; neither web nor app shows the option.
+4. Saving only the keyword or the pause with nothing saved leaves `takes_order` and stops no taking.
+5. Without a connected number the keyword starts no taking, gives no notice, calls no AI and sends nothing.
+6. The migration turns `off` rows into `takes_order` with a null date and keeps `attends` and `takes_order`; the database refuses `off` with a date and `attends` without one.
+7. The settings of one business are never read for another.
+**Files:** modifies `shared/{reply-keyword,contracts/automatic-replies}.ts`, `automatic-replies/{domain/reply-settings,application/reply-settings,application/open-reply-reading,application/advance-chat-replies,application/taking/read-seller-message,composition}.ts`, `automatic-replies/infrastructure/{settings-repository,reply-reads}.ts`, `automatic-replies/presentation/{settings-routes,reply-routes,settings-texts}.ts`, `messaging-connection/{sending-composition,infrastructure/messaging-connection-repository}.ts`, `apps/core/app/routes/{automatic-replies,private-layout}.tsx`, the app files of settings and chats; creates the migration. Pattern: `20261231182149_add_reply_mode`.
+**Tests:** unit of the settings in force and of both default words; API rejection and absent option; web and mobile with and without the feature; keyword without a number; keyword saved with no row; the migration; `tests/e2e/automatic-replies.spec.ts`.
+**Review:** own — a default for every business, migration, web and mobile contract.
+**Depends on:** T0 to T4 and T6.
+
 ### Final verification
 
 1. Core with the fake Meta server and simulated AI: the 40 criteria of the product, the ones of the screens on web and on the Android emulator, with captures.
 2. Memory of the worker and of its OCR process with ten photos in a row, against section 12.1 and the free memory of the server.
 3. With Meta's test number: a text, a list, its answer and the statuses.
-4. With Yoyos's own number, done by people: the product's table «To prove with Yoyos's own number». The feature stays off for every business until it passes.
+4. With Yoyos's own number, done by people: the product's table «To prove with Yoyos's own number». The official connection and the feature `automatic_replies` stay off for every business until it passes.
 
 Results go in the pull request description.
 
