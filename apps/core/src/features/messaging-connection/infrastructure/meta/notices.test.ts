@@ -48,6 +48,13 @@ test("a readable cut is kept when another notice of the same delivery is not rea
   expect(read({ id: "901" }, removed, delivery({}), { ...removed, time: "yesterday" })).toEqual({ ...noMessages, invalidFields: ["account_update"], cuts: [{ externalAccountId: "900", cutAt }], ignored: 0, invalid: 3 });
 });
 
+test("a cut without a valid time is not readable", () => {
+  const removed = delivery({ event: "ACCOUNT_DELETED" });
+  const unreadable = { ...noMessages, invalidFields: ["account_update"], cuts: [], ignored: 0, invalid: 1 };
+  expect(read({ ...removed, time: undefined })).toEqual(unreadable);
+  expect(read({ ...removed, time: 0 })).toEqual(unreadable);
+});
+
 test.each(["not json", "null", "{}", '{"entry":1}'])("a body that is not a delivery is one unreadable notice: %s", (body) => {
   expect(noticesOf(Buffer.from(body), appId)).toEqual({ ...noMessages, cuts: [], ignored: 0, invalid: 1 });
 });
