@@ -31,6 +31,14 @@ export function checkoutTotal(checkout: PublicCheckoutResponse, deliveryDraft: C
   return checkout.state.kind !== "pending" ? checkout.total : deliveryDraft?.orderTotal ?? null;
 }
 
+/** What the buyer saves with what the summary shows, as core says it; null when there is nothing to show. */
+export function checkoutSavings(checkout: PublicCheckoutResponse, deliveryDraft: CheckoutDeliveryDraft | null): Money | null {
+  if (checkout.state.kind === "cancelled") return null;
+  const savings = checkout.state.kind === "confirmed" ? checkout.savings?.withDelivery
+    : deliveryDraft ? deliveryDraft.savings : checkout.savings?.beforeDelivery;
+  return savings && savings.amount > 0 ? savings : null;
+}
+
 /** One coherent group of the checkout; every section shares this surface so groups read apart from each other. */
 export const checkoutCard = "flex flex-col gap-4 rounded-[var(--radius-card)] border bg-card p-4 text-card-foreground sm:p-6";
 const sectionTitle = "text-lg font-semibold";
@@ -81,6 +89,7 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
   const extraFee = checkout.state.kind !== "pending" ? (checkout.delivery && checkout.delivery.method !== "store" ? checkout.delivery.pricing.extraFee : null) : deliveryDraft?.extraFee ?? null;
   const deliveryCharge = checkout.state.kind !== "pending" ? checkout.deliveryCharge : deliveryDraft?.deliveryCharge;
   const given = delivery && isDeliveryGiven(delivery, deliveryCharge, atDestination ? "at_destination" : "prepaid") ? delivery : null;
+  const savings = checkoutSavings(checkout, deliveryDraft);
   const totalLabel = t(checkout.state.kind === "pending" ? "checkoutSections.total" : "checkoutSections.orderTotal");
   return <>
     <section aria-labelledby="products-title" data-store-part="card" className={`${checkoutCard} [grid-area:products]`}><h2 id="products-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.products")}</h2>
@@ -100,6 +109,7 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
         {extraFee && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{extraFee.name}{extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</dt>
           <dd className="tabular-nums">{amount(extraFee.amount)}</dd></div>}
         <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
+        {savings && <div data-store-part="savings" className="flex justify-between gap-4 font-medium"><dt>{t("checkoutCustomer.savings")}</dt><dd className="tabular-nums">{amount(savings)}</dd></div>}
       </dl>
       {action}
     </section>

@@ -77,6 +77,8 @@ export const publicCheckoutSchema = z.strictObject({
   /** The order discount and what is charged for the delivery, 0 when it is free. */
   discountAmount: checkoutMoneySchema.optional(), deliveryCharge: checkoutMoneySchema.optional(),
   delivery: publicCheckoutDeliverySchema.nullable(),
+  /** What the order saves, before the delivery and with the one it has. Absent without savings and on a cancelled order. */
+  savings: z.strictObject({ beforeDelivery: checkoutMoneySchema, withDelivery: checkoutMoneySchema }).optional(),
   /** The dispatch day and arrival date, present only when there is an arrival date: a day the seller noted without one is never shown. */
   dispatch: z.strictObject({ day: dispatchDateSchema, arrival: dispatchDateSchema }).nullable().optional(),
   state: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("pending") }),

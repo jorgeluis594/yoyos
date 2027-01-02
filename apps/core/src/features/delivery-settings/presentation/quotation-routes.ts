@@ -35,7 +35,7 @@ quotationRoutes.post("/", (request, response, next) => {
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid quotation request");
   response.locals.quotationInput = parsed.data;
   return next();
-}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationProducts?: Money; quotationKept?: FreeDeliveryTerms }>, next) => {
+}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationProducts?: Money; quotationSavings?: Money; quotationKept?: FreeDeliveryTerms }>, next) => {
   const input = response.locals.quotationInput as CreateQuotationRequest;
   // Order-link authorization takes precedence over any seller session.
   // The buyer's quotation is served on the brand host of the order's company; the seller's, on the app host only.
@@ -59,6 +59,7 @@ quotationRoutes.post("/", (request, response, next) => {
     const products = checkout.data.discountAmount ? subtract(checkout.data.discountAmount)(checkout.data.itemsTotal) : ok(checkout.data.itemsTotal);
     if (!products.success) return apiError(response, 500, "INTERNAL_ERROR", "Checkout unavailable");
     response.locals.quotationProducts = products.data;
+    response.locals.quotationSavings = checkout.data.savings?.beforeDelivery ?? { amount: 0, currency: products.data.currency };
     response.locals.quotationKept = checkout.data.freeDelivery;
     return withTenantIsolation(access.data.companyId, next);
   }
@@ -89,14 +90,18 @@ quotationRoutes.post("/", (request, response, next) => {
   const sellerReadsDiscounts = !buyer && readsDiscounts(request);
   const rates = result.data.rates.map((quoted) => toRateContract(quoted, result.data.locations, { withZone: sellerReadsDiscounts, withDispatch }));
   const products = response.locals.quotationProducts;
+  const savings = response.locals.quotationSavings;
+  // A checkout page opened before the deploy parses the rates strictly: only one that asks gets their savings.
+  const withSavings = buyer && readsDiscounts(request);
   // The buyer's totals are computed with the active free deliveries; the seller's screen receives them to estimate.
   const offers = buyer || sellerReadsDiscounts ? await orders.activeFreeDeliveries(companyId as CompanyId) : null;
   if (offers && !offers.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
   // The buyer's quotation carries what core would charge and total for each rate; the seller's does not.
-  const buyerRates = buyer && products && offers ? result.data.rates.map(({ rate, zoneId }, index) => {
-    const preview = orders.previewOrderTotal({ products, kept: response.locals.quotationKept, offers: offers.data },
+  const buyerRates = buyer && products && savings && offers ? result.data.rates.map(({ rate, zoneId }, index) => {
+    const preview = orders.previewOrderTotal({ products, savings, kept: response.locals.quotationKept, offers: offers.data },
       { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
-    return preview.success ? { ...rates[index], orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge } : null;
+    return preview.success ? { ...rates[index], orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge,
+      ...withSavings && preview.data.savings.amount > 0 ? { savings: preview.data.savings } : {} } : null;
   }) : null;
   const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })
     : quotationResponseSchema.safeParse({ ...quotation, rates, ...offers ? { freeDeliveries: offers.data } : {},

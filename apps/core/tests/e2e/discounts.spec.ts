@@ -3,11 +3,14 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll } from "vitest";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { startFakeS3 } from "./fake-s3";
-import { browserExpect, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test, waitForReactHydration } from "./fixtures";
+import { browserExpect, chooseOption, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test, waitForReactHydration } from "./fixtures";
 import { addToOrder, copyOrderLink, orderTotal } from "./order-view-helpers";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { formatCurrency } from "@core/app/format-currency";
+import { deliverySettings } from "@core/src/features/delivery-settings";
+import type { UserId } from "@core/src/features/orders/domain/order";
+import { expectDistrict } from "./district-combobox";
 
 test("an administrator manages and finds discounts, a lost answer included", async ({ page }) => {
   const email = `discounts-${randomUUID()}@example.test`;
@@ -197,6 +200,8 @@ async function expectDiscountLayout(page: Parameters<typeof prepareVerifiedCompa
 async function removeSellingCompany(companyId: string, email: string) {
   await withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
+    await prisma.freeDelivery.deleteMany(); await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
+    await prisma.deliveryOption.deleteMany(); await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryZone.deleteMany();
     await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); await prisma.productPromotion.deleteMany(); await prisma.sellerDiscountCap.deleteMany();
     await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     await systemPrisma.user.deleteMany({ where: { email } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
@@ -402,6 +407,67 @@ test("a seller is held to the cap, also when it changes while selling, and witho
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
     await browserExpect(orderTotal(page)).toHaveText("S/ 64.00");
+  } finally {
+    await removeSellingCompany(companyId, email);
+  }
+});
+
+test("a buyer sees what they save before and after confirming", async ({ page }) => {
+  const email = `discounts-savings-${randomUUID()}@example.test`;
+  const companyId = await sellingCompany(page, email, 120, "Jean");
+  try {
+    const userId = (await systemPrisma.user.findFirstOrThrow({ where: { email } })).id as UserId;
+    await withTenantIsolation(companyId, async () => {
+      const productId = (await prisma.product.findFirstOrThrow()).id;
+      await prisma.productPromotion.create({ data: { id: randomUUID(), name: "Semana del jean", percent: 20, currency: "PEN", startsOn: new Date("2026-01-01"), endsOn: new Date("2030-12-27"),
+        createdAt: new Date(), products: { create: [{ productId }] } } });
+      const access = { companyId, userId };
+      const zones = await deliverySettings.saveZones({ expectedVersion: 0, zones: (["prepaid", "at_destination"] as const).map((deliveryPayment) => ({ kind: "new", name: deliveryPayment, enabled: true,
+        districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: deliveryPayment === "prepaid" ? "Motorizado" : "Contraentrega", enabled: true,
+          price: { amount: 10, currency: "PEN" }, deliveryPayment, extraFee: null }] })) }, access);
+      if (!zones.success) throw new Error(zones.error.message);
+      expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
+        store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Arequipa 123, Lima", instructions: null } } }, access)).success).toBe(true);
+      await prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Desde 100", minimum: 100, currency: "PEN", allZones: true, startsOn: new Date("2026-01-01"), endsOn: null, createdAt: new Date() } });
+    });
+
+    await page.goto("/es-PE/orders/new");
+    await addToOrder(page, "Jean");
+    await page.getByLabel(/^Cantidad: Jean/).fill("2");
+    await page.getByRole("button", { name: "Agregar descuento" }).click();
+    const dialog = page.getByRole("dialog", { name: "Descuento" });
+    await dialog.getByRole("radio", { name: "Monto" }).click();
+    await dialog.getByRole("textbox", { name: "Monto" }).fill("12");
+    await dialog.getByRole("button", { name: "Aplicar descuento" }).click();
+    await browserExpect(orderTotal(page)).toHaveText("S/ 180.00");
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
+    const orderId = page.url().split("/").at(-1)!;
+
+    await page.goto(storeUrl(subdomainOf(companyId), `/checkout/${orderId}`));
+    const savings = page.locator('[data-store-part="savings"]');
+    await expectDistrict(page, "150122");
+    await browserExpect(savings).toHaveText(/Ahorras\s*S\/\s60\.00/);
+    await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
+    const chooseRate = async (name: string) => {
+      await chooseOption(page, "Tarifa de envío", name);
+      await page.getByLabel("Dirección de entrega").fill("Av. Larco 123");
+    };
+    await chooseRate("Motorizado");
+    await browserExpect(savings).toHaveText(/70\.00/);
+    await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
+    await browserExpect(savings).toHaveText(/60\.00/);
+    await page.getByRole("radio", { name: "Entrega a domicilio" }).check();
+    await chooseRate("Contraentrega");
+    await browserExpect(savings).toHaveText(/60\.00/);
+    await chooseRate("Motorizado");
+    await browserExpect(savings).toHaveText(/70\.00/);
+
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByText("Total del pedido", { exact: true }).first()).toBeVisible();
+    await browserExpect(savings).toHaveText(/70\.00/);
+    await browserExpect(savings).toHaveCount(1);
   } finally {
     await removeSellingCompany(companyId, email);
   }

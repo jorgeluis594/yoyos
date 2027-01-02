@@ -230,7 +230,7 @@ describe("store-theme.css", () => {
     expect([...parts].sort()).toEqual(["announcement", "card", "cart-button", "cart-count", "cart-line", "cart-sheet", "catalog-card", "catalog-card-photo", "catalog-empty", "catalog-gallery-thumbnail",
       "catalog-more", "catalog-notice", "catalog-page", "catalog-product-photo", "catalog-quantity", "catalog-search", "catalog-search-icon", "catalog-sold-out",
       "chat-float", "chat-order", "field", "field-group", "free", "header", "header-brand", "hero", "home-section", "home-section-more", "option", "option-cost",
-      "option-group", "order-title", "payment-details", "payment-image", "payment-method", "payment-methods", "price", "product-meta", "product-name", "product-row",
+      "option-group", "order-title", "payment-details", "payment-image", "payment-method", "payment-methods", "price", "product-meta", "product-name", "product-row", "savings",
       "section-title", "status", "total", "total-amount", "total-label", "unit-price-caption"]);
   });
 
