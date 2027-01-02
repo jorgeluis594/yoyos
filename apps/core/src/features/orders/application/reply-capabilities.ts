@@ -1,6 +1,7 @@
 import type { Result } from "@shared/result";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 import type { HandoverInput } from "@core/src/features/orders/domain/reader/readings";
 import type { TakingPurchase } from "@core/src/features/orders/domain/taking-purchase";
 import type { ChatMessageOutcomes, ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -16,15 +17,15 @@ import type { EventBusError } from "@core/src/shared/events/application/contract
 type ReplyPersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 /** The delivery a row of a list meant. */
-export type ChosenDelivery = Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null }>;
+export type ChosenDelivery = Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null; replyId: string }>;
 
 /** The order Yoyos is taking in the chat, in progress or returned to the seller. */
 export type TakingContext = Readonly<{
   id: string;
   /** Null while it has no order. */
   orderId: OrderId | null;
-  /** When the chat was last handed over: what the buyer wrote after it may carry data of the order. */
-  handedOverAt: Date;
+  /** When the chat was first handed over for it: what the buyer wrote after that may carry data of the order, however often it is handed over again. */
+  startedAt: Date;
   /** The data its last sent message asked for. */
   asked: readonly TakingDatum[];
   /** What the message picked in a list of Yoyos; null when it picked nothing or the row is not one of this chat. */
@@ -52,7 +53,7 @@ export type SellerMessageResult =
 
 export type SellerMessageError = Readonly<{ code: "AI_PROVIDER_UNAVAILABLE" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
-export type HandoverAnswer = Readonly<{ handsOver: "yes" | "no" | "unsure"; /** The words the buyer wrote, checked; null when they could not be read. */ data: ReadTakenData | null }>;
+export type HandoverAnswer = Readonly<{ handsOver: "yes" | "no" | "unsure"; /** The words the buyer wrote, checked; null when they could not be read. */ data: ReadTakenData | null; language: BuyerLanguage | null }>;
 
 type SellerDone<T = null> = Promise<Result<T, SellerMessageError>>;
 
@@ -75,6 +76,8 @@ export type RecordTakingInput = Readonly<{
   chosen: ChosenDelivery | null;
   /** `keep` when the message leaves neither an order nor a product alive: the taking is due when it was going to be. */
   due: "now" | "keep";
+  /** With `keep` after the message left nothing to order: until when what it declined can still be brought back. */
+  keepUntil?: Date;
   reading: ReplyReading | null;
 }>;
 

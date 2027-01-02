@@ -15,7 +15,7 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 const pendingIds = { reply: randomUUID(), taking: randomUUID() };
 const question = (pendingId: string) => ({ kind: "which_product", pendingId, products: [{ productId: randomUUID(), name: "Polo" }, { productId: randomUUID(), name: "Gorra" }] });
 const replyContent = { language: "es", changes: [], unavailable: [], stillMissing: [], complete: null, question: question(pendingIds.reply) };
-const takingContent = { language: "es", products: [], stillMissing: [], question: question(pendingIds.taking), missing: ["name"], subtotal: { amount: 35, currency: "PEN" },
+const takingContent = { language: "es", products: [], stillMissing: [], question: question(pendingIds.taking), missing: ["name"], methods: [], subtotal: { amount: 35, currency: "PEN" },
   discount: null, delivery: null, total: null, paymentMethods: [], list: null, destination: null, dispatch: null } as unknown as TakingContent;
 
 /** Two chats of one business, each with an incoming message. */

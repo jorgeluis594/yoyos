@@ -17,6 +17,7 @@ export type TakingPatch = Readonly<{
   returnedAt?: Date | null;
   finishedAt?: Date;
   captureWithoutOrderAt?: Date | null;
+  missingNotifiedAt?: Date;
   dueAt?: Date | null;
 }>;
 

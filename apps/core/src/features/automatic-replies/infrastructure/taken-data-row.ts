@@ -18,5 +18,7 @@ export const takenDataSchema: z.ZodType<TakenData> = z.strictObject({
   place: z.strictObject({ district: text, province: text.nullable() }).nullable(),
   address: text.nullable(),
   agencyWords: text.nullable(),
-  chosen: z.strictObject({ optionId: z.uuid().transform((value) => value as DeliveryOptionId), agencyId: z.uuid().transform((value) => value as DeliveryAgencyId).nullable() }).nullable(),
+  chosen: z.strictObject({ optionId: z.uuid().transform((value) => value as DeliveryOptionId), agencyId: z.uuid().transform((value) => value as DeliveryAgencyId).nullable(), replyId: z.uuid() }).nullable(),
+  // Rows written before the handover read the language lack it.
+  language: z.enum(["es", "pt"]).nullable().default(null),
 });

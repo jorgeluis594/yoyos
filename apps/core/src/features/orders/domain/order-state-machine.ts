@@ -499,7 +499,7 @@ function totalOf(itemsTotal: Money, deliveryCharge: Money, extraFeeCharge: Money
 /** What a quoted rate would charge and total for these products, those after every discount; the same charge and free delivery rules as assigning it. */
 export function previewOrderTotal(order: Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
   rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; zoneId?: string | null }>):
-  Result<Readonly<{ deliveryCharge: Money; total: Money }>, OrderDomainError> {
+  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery: FreeDeliveryTerms | null }>, OrderDomainError> {
   const { currency } = order.products;
   if (rate.price !== null) {
     const validatedCost = validateDeliveryCost(rate.price, currency);
@@ -510,7 +510,7 @@ export function previewOrderTotal(order: Readonly<{ products: Money; kept?: Free
   const deliveryCharge = given ? { amount: 0, currency } : deliveryChargeFor(rate.price, rate.deliveryPayment, currency);
   const total = totalOf(order.products, deliveryCharge, extraFeeChargeFor(rate.extraFee, currency));
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok({ deliveryCharge, total: total.data });
+  return ok({ deliveryCharge, total: total.data, freeDelivery: given });
 }
 
 /**

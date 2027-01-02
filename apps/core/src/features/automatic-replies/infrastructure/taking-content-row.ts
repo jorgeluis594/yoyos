@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { parseDispatchDate } from "@shared/dispatch-date";
+import type { DistrictCode } from "@shared/locations";
+import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
+import type { DeliveryRateId } from "@core/src/features/delivery-settings/domain/quotation";
 import { takingPurposes, type TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import type { ListOption, TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
@@ -36,6 +39,12 @@ const destination = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("store"), name, address: name, instructions: name.nullable() }),
 ]);
 
+const districtCode = name.transform((value) => value as DistrictCode);
+
+const quotedRow = z.strictObject({ optionId, agencyId: agencyId.nullable(), districtCode,
+  rateId: z.uuid().transform((value) => value as DeliveryRateId), price: moneySchema.nullable(),
+  freeDelivery: freeDeliveryTermsSchema.nullable() });
+
 /** Validates the `content` of a message of a taking (a row with `purpose`) on write and on read. */
 export const takingContentSchema: z.ZodType<TakingContent> = z.strictObject({
   language: z.enum(["es", "pt"]),
@@ -43,14 +52,17 @@ export const takingContentSchema: z.ZodType<TakingContent> = z.strictObject({
   stillMissing: stillMissingSchema,
   question: replyQuestionSchema.nullable(),
   missing: z.array(z.enum(takingData)),
+  methods: z.array(method),
   subtotal: moneySchema.nullable(),
   discount: moneySchema.nullable(),
   delivery: delivery.nullable(),
   total: moneySchema.nullable(),
   paymentMethods: z.array(paymentMethod),
-  list: z.strictObject({ offers: z.array(offer), widened: z.strictObject({ district: name, to: z.enum(["province", "department"]), name }).nullable() }).nullable(),
+  list: z.strictObject({ offers: z.array(offer), widened: z.strictObject({ district: name, to: z.enum(["province", "department"]), name }).nullable(),
+    districtCode: districtCode.optional() }).nullable(),
   destination: destination.nullable(),
   dispatch: z.strictObject({ day, arrival: day.nullable() }).nullable(),
+  quoted: z.array(quotedRow).optional(),
 });
 
 /** Validates `BuyerReply.options` on write and on read. */

@@ -264,7 +264,7 @@ describe("loadReadingContext", () => {
 
   test("marks the messages received during a taking that have no stored mask, and none without a taking", async () => {
     const reply = (handedOverAt: Date | null) => ({ lastList: null, sentReplies: [],
-      taking: handedOverAt && { id: "t", orderId: null, handedOverAt, asked: [], chosen: null } });
+      taking: handedOverAt && { id: "t", orderId: null, startedAt: handedOverAt, asked: [], chosen: null } });
     const messages = [
       recent(4, { sentAt: ago(4), receivedAt: ago(4) }),
       recent(3, { sentAt: ago(5), receivedAt: ago(5) }),

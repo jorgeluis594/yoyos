@@ -199,9 +199,9 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
     ...(reply ? { reply: { list: reply.lastList?.products.map(({ name }) => name) ?? null } } : {}), ...(reply?.taking ? { taking: { asked: reply.taking.asked } } : {}) }, budgets.stageInputMaxChars);
   const idOf = new Map(context.map(({ ref }, index) => [ref, recent[index]!.id] as const));
   const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const).filter(([, id]) => !sent.has(id));
-  const handedOverAt = reply?.taking?.handedOverAt;
+  const takingSince = reply?.taking?.startedAt;
   const receivedAt = new Map(recent.map(({ id, receivedAt: at }) => [id, at]));
-  const unread = handedOverAt ? new Set(kept.flatMap(([, id]) => (!masks.data.has(id) && receivedAt.get(id)! > handedOverAt ? [id] : []))) : null;
+  const unread = takingSince ? new Set(kept.flatMap(([, id]) => (!masks.data.has(id) && receivedAt.get(id)! > takingSince ? [id] : []))) : null;
   const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data,
     search: searches.data.get(latestPhoto.id) ?? null } : null;
   return ok({ target, life, input: fitted.input, contextMessageIds: new Map(kept), masks: new Map(kept.flatMap(([, id]) => (masks.data.has(id) ? [[id, masks.data.get(id)!] as const] : []))),

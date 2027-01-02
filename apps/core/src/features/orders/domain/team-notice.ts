@@ -12,7 +12,7 @@ export type HandoverRefusal = (typeof handoverRefusals)[number];
 
 /** The data of the buyer or of the delivery an order can still lack. Options of a product are listed apart, with the product. */
 export const takingData = [
-  "name", "phone", "method", "district", "province", "address", "agency", "document", "recipient_name", "recipient_phone",
+  "name", "phone", "method", "district", "province", "address", "agency", "delivery_option", "document", "recipient_name", "recipient_phone",
 ] as const;
 export type TakingDatum = (typeof takingData)[number];
 

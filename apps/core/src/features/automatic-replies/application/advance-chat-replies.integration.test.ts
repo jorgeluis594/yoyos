@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
-import { advanceChatReplies as advanceHandler } from "@core/src/composition/event-handlers";
+import { takingCapabilities, advanceChatReplies as advanceHandler } from "@core/src/composition/event-handlers";
 import { replyReadingCapabilities } from "@core/src/composition/event-handlers";
 import { automaticReplies, createChatReplies, replySettings, republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
 import type { WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
@@ -82,6 +82,7 @@ async function fixture(options: Readonly<{ send?: readonly ScriptedAnswer[]; sen
     await event?.();
   });
   const replies = createChatReplies({
+    taking: takingCapabilities(),
     readReplyState: readConfiguredReplyState,
     settleNotice: settleConfiguredNotice,
     findUndecidedNotices: findConfiguredUndecidedNotices,
